@@ -2,6 +2,12 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.40.1 (2026-11-28)
+
+No upgrade needed. Run `bindle update`, then restart Claude Code.
+
+- **`update` through Claude shows everything.** Run as the MCP tool, it showed only its first line ("already up to date"); the rest (the install refresh, each bindle's upgrade, the plugin update) went to the server's raw output instead of the result. It's all in the result now.
+
 ## 0.40.0 (2026-11-28)
 
 No upgrade needed. Run `bindle update`, then restart Claude Code.

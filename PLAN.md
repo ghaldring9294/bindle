@@ -2,7 +2,7 @@
 
 Where bindle stands and what's next. The design and the reasons behind it are in [docs/design.md](docs/design.md); what changed in each version is in [CHANGELOG.md](CHANGELOG.md). Update this when work lands or priorities change.
 
-## Where it stands (2026-11-28, v0.40.0)
+## Where it stands (2026-11-28, v0.40.1)
 
 - **The tool:** the commands in README's table (tests keep the README, `/bindle` and AGENTS.md in step with the CLI); one Python implementation shared by the CLI and every bindle's hooks; unit tests in CI (macOS, Linux and Windows) plus an end-to-end test against real Claude Code.
 - **In use on three machines:** a personal laptop and a Windows PC with the personal bindle writable; a work machine with its domain bindle writable (notes, memories, rules, skills moved in) and a shared craft bindle read-only. Memories round-trip between machines through git, including from Windows.
@@ -145,3 +145,4 @@ Where bindle stands and what's next. The design and the reasons behind it are in
 - **2026-11-27:** v0.39.0: `attach` and `global` list what a bindle loads (skills, agents, commands by name; MCP servers named in the code warning) and take `--dry-run` (asked for: see what going global brings first).
 - **2026-11-28:** v0.39.1: `promote --replace` with `--description` updates a memory's index line (found updating a craft memory: the old line stayed). Releases tagged again from v0.38.0; each merged PR is a release.
 - **2026-11-28:** v0.40.0: promote within one bindle, so a read-only bindle's own items change in one reviewed step (asked for: guardrails, not friction; "if I tell you to update something, I should be able to").
+- **2026-11-28:** v0.40.1: the `update` MCP tool returns all its output (the hand-over after the pull wrote past the server's capture, into its JSON-RPC stream).  Tests: focused locally, full suite in CI (AGENTS.md rule 5).
