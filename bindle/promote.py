@@ -134,12 +134,12 @@ def content_hash(src):
     return h.hexdigest()
 
 
-def leak_hits(b, slug, description, src, allowed=()):
+def leak_hits(b, slug, description, src, allowed=(), terms=True):
     """Reasons a draft can't leave the bindle: a private term in its name, description, file names or contents,
     or content that looks like a credential. Terms the person allowed for this promotion are skipped; a possible
     secret never is, since git history can't un-leak it."""
     ok = {a.lower() for a in allowed}
-    terms, hits = [t for t in private_terms(b) if t.lower() not in ok], []
+    terms, hits = [t for t in private_terms(b) if t.lower() not in ok] if terms else [], []
     src = Path(src)
     for label, text in (("name", slug), ("description", description or "")):
         hits += [(label, t) for t in terms_in(text, terms)]
@@ -186,7 +186,7 @@ def check_name(slug, kind, allowed=()):
                           f"If that's intended, run the same command with --allow {slug}.")
 
 
-def check_draft(b, slug, kind, src, description, verb, allowed=()):
+def check_draft(b, slug, kind, src, description, verb, allowed=(), terms=True):
     """A draft is fit to leave bindle b: a valid name, the right shape for its kind, and nothing that names
     b's domain or looks like a secret."""
     check_name(slug, kind, allowed)
@@ -198,7 +198,7 @@ def check_draft(b, slug, kind, src, description, verb, allowed=()):
         raise BindleError(f"A {kind} is a single .md file.")
     if kind == "skill" and not (src.is_dir() and (src / "SKILL.md").is_file()):
         raise BindleError("A skill is a folder with a SKILL.md.")
-    hits = leak_hits(b, slug, description, src, allowed)
+    hits = leak_hits(b, slug, description, src, allowed, terms)
     if hits:
         raise BindleError(f"Not {verb}; the draft still names this domain or looks like it holds a secret:\n" + describe_hits(hits))
 
@@ -275,21 +275,23 @@ def cmd_promote(args):
     """One step: check the approved draft and place it in the target, which must be on this machine. When it
     isn't, the draft waits in the source's outbox instead (`bindle outbox add`)."""
     source, target = find_bindle(args.source), find_bindle(args.into)
-    if source["root"] == target["root"]:
-        raise BindleError("Source and target are the same bindle.")
+    # Within one bindle (changing craft from where it's read-only): nothing crosses a boundary, so no private-terms
+    # check; the secret check, --replace and --dry-run still apply.
+    within = source["root"] == target["root"]
     if args.remove:
         return remove_from(source, target, args)
     if not args.path:
         raise BindleError("Give the draft's path (or --remove to take an item out of the target).")
     src = Path(args.path)
-    check_draft(source, args.name, args.kind, src, args.description, "promoted", args.allow)
+    check_draft(source, args.name, args.kind, src, args.description, "promoted", args.allow, terms=not within)
     if args.replace and args.kind == "note":
         raise BindleError("Notes are added to the inbox, never replaced; drop --replace.")
     if args.dry_run:
         return show_change(target, args.name, args.kind, src, args.description)
     moved, committed = place(source, target, [(args.name, args.kind, src, args.description)], replace=args.replace)
-    print(f"{'Replaced' if args.replace else 'Promoted'} {args.kind} {args.name} from {source['name']} into {target['name']}: {', '.join(moved)} "
-          f"(leak check and secret check passed)." + ("" if committed else f" Not committed in {target['name']}; commit by hand."))
+    where = f"in {target['name']}" if within else f"from {source['name']} into {target['name']}"
+    print(f"{'Replaced' if args.replace else 'Promoted'} {args.kind} {args.name} {where}: {', '.join(moved)} "
+          f"({'secret check' if within else 'leak check and secret check'} passed)." + ("" if committed else f" Not committed in {target['name']}; commit by hand."))
     print(push_hint(target))
     return 0
 

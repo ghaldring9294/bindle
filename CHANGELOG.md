@@ -2,6 +2,12 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.40.0 (2026-11-28)
+
+No upgrade needed. Run `bindle update`, then restart Claude Code.
+
+- **Promote within one bindle.** Source and target can be the same bindle, so changing craft's own memory, rules or skills from a folder where it's read-only is one reviewed, committed step. Nothing crosses a boundary, so the private-terms check is skipped; the secret check, `--replace` and `--dry-run` still apply. Before, it refused with "Source and target are the same bindle", and you had to name an unrelated bindle as the source.
+
 ## 0.39.1 (2026-11-28)
 
 No upgrade needed. Run `bindle update`, then restart Claude Code.
