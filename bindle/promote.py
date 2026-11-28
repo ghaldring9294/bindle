@@ -233,8 +233,10 @@ def place(source, target, items, replace=False):
                               f"To update it, promote with --replace.")
         dests[slug] = out
     index = target["root"] / "memory" / "MEMORY.md"
-    indexed = index.read_text(encoding="utf-8") if index.exists() else ""
-    moved, index_lines, notes = [], [], []
+    lines = index.read_text(encoding="utf-8").splitlines(keepends=True) if index.exists() else []
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    moved, notes, index_changed = [], [], False
     for slug, kind, src, description in items:
         if kind == "note":
             body = src.read_text(encoding="utf-8").strip()
@@ -248,17 +250,24 @@ def place(source, target, items, replace=False):
             shutil.copytree(src, out)
         else:
             shutil.copy2(src, out)
-        if kind == "memory" and f"({slug}.md)" not in indexed:
-            index_lines.append(f"- [{slug}]({slug}.md) — {description or 'promoted from ' + source['name']}\n")
+        if kind == "memory":
+            line = f"- [{slug}]({slug}.md) — {description or 'promoted from ' + source['name']}\n"
+            hit = next((i for i, l in enumerate(lines) if f"({slug}.md)" in l), None)
+            if hit is None:
+                lines.append(line)
+                index_changed = True
+            elif description and lines[hit] != line:  # a replace with a new description updates the line; without one, it stays
+                lines[hit] = line
+                index_changed = True
         moved.append(out.relative_to(target["root"]).as_posix())
-    if index_lines:
-        write_text(target["root"] / "memory" / "MEMORY.md", "".join(index_lines), mode="a")
+    if index_changed:
+        write_text(index, "".join(lines))
     if notes:
         inbox.parent.mkdir(parents=True, exist_ok=True)
         write_text(inbox, ("" if inbox.exists() else INBOX_HEADER) + "".join(notes), mode="a")
         moved.append("notes/inbox.md")
     names = ", ".join(i[0] for i in items)
-    committed = commit(target["root"], f"Promote from {source['name']}: {names}", *moved, *(["memory/MEMORY.md"] if index_lines else []))
+    committed = commit(target["root"], f"Promote from {source['name']}: {names}", *moved, *(["memory/MEMORY.md"] if index_changed else []))
     return moved, committed
 
 
@@ -277,7 +286,7 @@ def cmd_promote(args):
     if args.replace and args.kind == "note":
         raise BindleError("Notes are added to the inbox, never replaced; drop --replace.")
     if args.dry_run:
-        return show_change(target, args.name, args.kind, src)
+        return show_change(target, args.name, args.kind, src, args.description)
     moved, committed = place(source, target, [(args.name, args.kind, src, args.description)], replace=args.replace)
     print(f"{'Replaced' if args.replace else 'Promoted'} {args.kind} {args.name} from {source['name']} into {target['name']}: {', '.join(moved)} "
           f"(leak check and secret check passed)." + ("" if committed else f" Not committed in {target['name']}; commit by hand."))
@@ -324,7 +333,7 @@ def push_hint(target):
     return f"Push {target['name']} when ready so other machines get it: git -C {quote(str(target['root']))} push ({when})."
 
 
-def show_change(target, slug, kind, src):
+def show_change(target, slug, kind, src, description=""):
     """Print what promoting would change in the target: a new item, or a diff against what's there."""
     if kind == "note":
         print(f"Would add to {target['name']}'s notes/inbox.md:\n{src.read_text(encoding='utf-8').strip()}")
@@ -345,6 +354,13 @@ def show_change(target, slug, kind, src):
         if diff:
             changed = True
             sys.stdout.writelines(diff)
+    index = target["root"] / "memory" / "MEMORY.md"
+    if kind == "memory" and description and index.exists():
+        old = next((l for l in index.read_text(encoding="utf-8").splitlines() if f"({slug}.md)" in l), None)
+        new = f"- [{slug}]({slug}.md) — {description}"
+        if old is not None and old != new:
+            changed = True
+            print(f"--- {target['name']}/memory/MEMORY.md\n+++ draft/memory/MEMORY.md\n-{old}\n+{new}")
     if not changed:
         print(f"No change: {target['name']} already has exactly this.")
     else:

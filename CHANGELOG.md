@@ -2,6 +2,12 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.39.1 (2026-11-28)
+
+No upgrade needed. Run `bindle update`, then restart Claude Code.
+
+- **`promote --replace` updates a memory's index line.** With `--description`, the line is rewritten in place (others untouched), and `--dry-run` shows the change. Without one, the line stays as it was. Before, a replaced memory kept its old index line, so the index could advertise what it no longer said.
+
 ## 0.39.0 (2026-11-27)
 
 No upgrade needed. Run `bindle update`, then restart Claude Code.

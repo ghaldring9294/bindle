@@ -1506,6 +1506,22 @@ class PromotionTest(BindleTest):
         self.assertEqual(bindle.git(self.personal, "status", "--porcelain"), "")
         self.assertIn("small and focused", bindle.git(self.personal, "show", "HEAD"))  # the update is its own commit
 
+    # The index line is what decides recall, and in craft it loads every session: a replace that changes what a memory
+    # says must be able to change its line too, or the index keeps advertising the old meaning.
+    def test_replace_with_a_description_updates_the_index_line(self):
+        self.run_cli("promote", self.acme, self.draft, "--into", self.personal, "--name", "small-prs", "--description", "keep PRs small")
+        (self.personal / "memory/MEMORY.md").write_text("- [other](other.md) — x\n" + (self.personal / "memory/MEMORY.md").read_text(encoding="utf-8"), encoding="utf-8")
+        bindle.git(self.personal, "commit", "-qam", "another line")
+        code, out = self.run_cli("promote", self.acme, self.draft, "--into", self.personal, "--name", "small-prs", "--replace",
+                                 "--description", "keep PRs tiny", "--dry-run")
+        self.assertIn("+- [small-prs](small-prs.md) — keep PRs tiny", out)  # the person sees the line change before approving
+        code, out = self.run_cli("promote", self.acme, self.draft, "--into", self.personal, "--name", "small-prs", "--replace",
+                                 "--description", "keep PRs tiny")
+        self.assertEqual(code, 0, out)
+        index = (self.personal / "memory/MEMORY.md").read_text(encoding="utf-8")
+        self.assertEqual(index, "- [other](other.md) — x\n- [small-prs](small-prs.md) — keep PRs tiny\n")  # in place; others untouched
+        self.assertEqual(bindle.git(self.personal, "status", "--porcelain"), "")
+
     # A file the new version of a skill dropped must not linger from the old one.
     def test_replace_swaps_a_whole_skill_folder(self):
         skill = self.tmp / "review" ; skill.mkdir()
