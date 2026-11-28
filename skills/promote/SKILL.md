@@ -26,7 +26,7 @@ The user asks in plain words; you do the judgment (finding, drafting, asking), a
 
 ## 3. Check with them
 
-If the target already has it (an update, such as improving a craft skill you're using here, or editing craft's `rules.md`), call the `promote` tool with dry_run=true and show them that diff; on approval, call it with replace=true. For a removal, call it with remove=true and dry_run=true, show what would go, and remove on their yes. Otherwise show the draft beside the original, say briefly what you removed, and name the target. Nothing moves without a yes for that item.
+If the target already has it (an update, such as improving a craft skill you're using here, or editing craft's `rules.md`), call the `promote` tool with dry_run=true and show them that diff; on approval, call it with replace=true. When a memory's meaning changes, pass a new description too, so its index line is updated with it. For a removal, call it with remove=true and dry_run=true, show what would go, and remove on their yes. Otherwise show the draft beside the original, say briefly what you removed, and name the target. Nothing moves without a yes for that item.
 
 Ask with the AskUserQuestion tool (a select they arrow through), one question per item: "Send small-prs to craft as a memory?" with options **Approve**, **Edit** and **Drop**, and the draft (or the diff) as Approve's preview, since the dialog can hide what you wrote before it. On Edit, ask what to change, redraft, and ask again. Without that tool, ask in plain text: "Approve, edit, or drop?"
 
