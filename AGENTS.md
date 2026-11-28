@@ -30,7 +30,7 @@ A CLI that carries one person's Claude Code setup between machines while keeping
 2. **Never write into a bindle that's read-only in the current folder.** Material moves between bindles only through promotion (an outbox the person reviews), never a direct edit.
 3. **Keep this repo employer-free:** no employer names, systems or data, in code, docs or examples (use Acme, Globex).
 4. **Use Claude Code's native mechanisms** (plugins, `autoMemoryDirectory`, hooks) rather than custom loading.
-5. **Tests encode why:** each test says what breaks for a person if it fails. Run the unit tests before committing.
+5. **Tests encode why:** each test says what breaks for a person if it fails. Before committing, run the tests for what changed (`python3 -m unittest tests.test_bindle -k <name>`), plus the docs and version checks (`tests.test_bindle.DocsTest`); CI runs the full suite on macOS, Linux and Windows, and a PR merges only when it passes.
 6. **Docs ship with the change, in the same commit.** A change to a command, a behaviour or a decision updates every place that describes it:
    - `README.md` (front page), `docs/reference.md` (full reference) and `commands/bindle.md` (Claude operating bindle): tests check that the reference and the command both name every command and option, and that every `bindle …` line in a code block in the README, reference and MIGRATION.md parses
    - `skills/promote/SKILL.md` and `MIGRATION.md`, when promotion or setup changes
