@@ -22,7 +22,7 @@ A CLI that carries one person's Claude Code setup between machines while keeping
 - `hooks/hooks.json`: the plugin's session-check hook (warns when a session starts inside a domain folder without its bindle, when bindle or a bindle needs updating, and when no bindles exist yet).
 - `docs/reference.md`: the full reference (everyday use, CLI commands, configuration, safety, troubleshooting).
 - `MIGRATION.md`: instructions an agent follows to move an existing setup into bindles.
-- `CHANGELOG.md` and `VERSION` (in `bindle/core.py`): bump the version and add an entry for each release; say "run `bindle upgrade`" when managed files or the layout change. Tag releases `vX.Y.Z`.
+- `CHANGELOG.md` and `VERSION` (in `bindle/core.py`): bump the version and add an entry for each release; say "run `bindle upgrade`" when managed files or the layout change. Each merged PR is a release: after merging, tag its merge commit on main `vX.Y.Z` and push the tag.
 
 ## Rules
 

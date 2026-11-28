@@ -11,7 +11,7 @@ The user asks in plain words; you do the judgment (finding, drafting, asking), a
 
 ## 1. Work out what and where
 
-- **Source:** usually the bindle that's writable in this folder (call the `doctor` tool). To make a domain-specific version of a craft skill, the source can be craft and the target this folder's writable bindle; then customize the copy here.
+- **Source:** usually the bindle that's writable in this folder (call the `doctor` tool). To make a domain-specific version of a craft skill, the source can be craft and the target this folder's writable bindle; then customize the copy here. To change a read-only bindle's own item (a craft memory, its `rules.md`), source and target are that bindle: nothing crosses a boundary, so only the secret check runs.
 - **What:** the memory, skill or command they named, any other file in the target (kind `file`, named by its path there: `rules.md`, `agents/<name>.md`, `memory/machines/<name>.md`; no index line), a **removal** (remove=true), or a **note**: a reminder or todo for the other domain, which you write from what they said. Memories are in the source's `memory/` and `projects/*/`, skills in `skills/<name>/`, commands in `commands/`. If they ask what could be promoted, judge from the content: offer lessons that would hold outside this domain, never ones that only make sense inside it.
 - **Where:** call the `list` tool and match what they said ("my craft" → `craft`). If it's ambiguous or not listed, ask; never choose for them. A domain bindle that isn't listed: ask for its path.
 - Read only the source's own files. Never read another domain's memories.

@@ -1522,6 +1522,23 @@ class PromotionTest(BindleTest):
         self.assertEqual(index, "- [other](other.md) — x\n- [small-prs](small-prs.md) — keep PRs tiny\n")  # in place; others untouched
         self.assertEqual(bindle.git(self.personal, "status", "--porcelain"), "")
 
+    # Fixing craft's own memory from a folder where craft is read-only is a plain request ("update that memory");
+    # promotion is the reviewed, committed way to do it, so it must work within one bindle. Nothing crosses a
+    # boundary, so its own private terms don't block it; a secret still does.
+    def test_promote_within_one_bindle_updates_it(self):
+        self.run_cli("promote", self.acme, self.draft, "--into", self.personal, "--name", "small-prs", "--description", "keep PRs small")
+        draft = self.tmp / "fix.md"
+        draft.write_text("---\nname: small-prs\ndescription: x\ntype: feedback\n---\nKeep PRs small, as on widgetd.\n", encoding="utf-8")
+        (self.personal / "private-terms.txt").write_text("widgetd\n", encoding="utf-8")
+        code, out = self.run_cli("promote", self.personal, draft, "--into", self.personal, "--name", "small-prs", "--replace")
+        self.assertEqual(code, 0, out)
+        self.assertIn("widgetd", (self.personal / "memory/small-prs.md").read_text(encoding="utf-8"))
+        self.assertIn("in personal", out)
+        draft.write_text("aws_secret_access_key = AKIAABCDEFGHIJKLMNOP\n", encoding="utf-8")
+        code, out = self.run_cli("promote", self.personal, draft, "--into", self.personal, "--name", "small-prs", "--replace")
+        self.assertEqual(code, 1)
+        self.assertIn("possible secret", out)
+
     # A file the new version of a skill dropped must not linger from the old one.
     def test_replace_swaps_a_whole_skill_folder(self):
         skill = self.tmp / "review" ; skill.mkdir()
