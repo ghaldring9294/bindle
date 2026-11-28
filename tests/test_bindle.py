@@ -834,6 +834,19 @@ class UpdateTest(InstallTest):
                              env=os.environ).stdout
         self.assertTrue(out.startswith("bindle: already up to date"), out)
 
+    # Through the MCP tool, update's result is whatever reaches sys.stdout; the hand-over after the pull once wrote
+    # to the process's own stdout instead, so the person saw one line and the rest went into the JSON-RPC stream.
+    def test_update_output_all_reaches_a_captured_stdout(self):
+        self.make_bindle("acme")
+        script = ("import io, sys; sys.path.insert(0, sys.argv[1]); from bindle import upgrade, cli; "
+                  "upgrade.pull_bindle = lambda repo: False; real, sys.stdout = sys.stdout, io.StringIO(); "
+                  "code = cli.main(['update']); captured = sys.stdout.getvalue(); sys.stdout = real; "
+                  "print('CAPTURED'); print(captured); sys.exit(code)")
+        out = subprocess.run([sys.executable, "-c", script, str(bindle.BASE)], capture_output=True, text=True,
+                             env=os.environ).stdout
+        self.assertTrue(out.startswith("CAPTURED"), out)  # nothing leaked past the capture
+        self.assertIn("acme:", out)  # the per-bindle upgrade lines are in the result
+
     # After the pull: the install is refreshed, every bindle is upgraded, and pushing stays the person's call
     # unless they pass --push.
     def test_after_the_pull_it_upgrades_every_bindle_and_pushes_only_when_asked(self):

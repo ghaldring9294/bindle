@@ -178,8 +178,13 @@ def cmd_update(args):
         if is_git_clone:
             changed = pull_bindle(BASE)
             print(f"bindle: {'updated' if changed else 'already up to date'} ({BASE})", flush=True)
-            return subprocess.call([sys.executable, str(BASE / "bin" / "bindle"), "update", "--after-pull"]
-                                   + (["--push"] if args.push else []))
+            # Relay through sys.stdout: the MCP server captures that, not the process's own stdout (its JSON-RPC pipe).
+            child = subprocess.Popen([sys.executable, str(BASE / "bin" / "bindle"), "update", "--after-pull"]
+                                     + (["--push"] if args.push else []), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     text=True, encoding="utf-8", errors="replace")
+            for line in child.stdout:
+                print(line, end="", flush=True)
+            return child.wait()
         else:
             print(f"bindle {VERSION} (installed as a plugin)")
             args.after_pull = True
