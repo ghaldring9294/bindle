@@ -113,6 +113,8 @@ No session reads another domain's raw memories; only outboxes are read across bi
 
 The leak check is only as good as the term list. `bindle terms` suggests candidates from the domain folder (code finds the names its repos reveal; the person judges which are private), and `doctor` warns when the writable bindle has none. It's a warning, not a refusal, because a personal bindle may have nothing private.
 
+**Leak audit (decided 2026-11-28).** Nothing checks what a session writes into its own writable bindle: a session in one domain with another's code open relies on judgment not to save the other's names. A check at write time would fire on legitimate combined work, so the boundary stays a guardrail, and `bindle leaks` audits after the fact: code matches each bindle's private terms against every other bindle's files, and Claude judges the hits with the person. It prints only where (bindle, file, line, term), never the surrounding text, so the audit doesn't carry one domain's content into the session running it.
+
 ## Safety and its limits
 
 | Guard | Covers | Doesn't cover |
@@ -121,6 +123,7 @@ The leak check is only as good as the term list. `bindle terms` suggests candida
 | Read-only lock | Claude's file-editing tools | Shell commands. Claude Code also refuses attempts to work around the lock that way, and bindle doesn't rely on it |
 | Promotion (promote, outbox and collect) | Material moved between bindles by bindle | Text a session copies from a read-only bindle's visible memories into its writable bindle's memories |
 | Private terms | Names you listed | Names you didn't list. It's a backstop, not a guarantee |
+| Leak audit (`bindle leaks`) | Listed names that reached another bindle by any route, when you run it | Anything between runs; names you didn't list |
 | Secret check | Common credential formats in files that would be committed | Novel formats; anything in ignored files (which never leave the machine) |
 | Enclosing-repo exclude | A bindle inside a project repo being committed by `git add -A` there | A bindle deliberately tracked there (`doctor` warns) |
 | Trust warnings | Code a read-only bindle runs beyond bindle's own hooks (extra hooks, servers by name, executables), and pulls that change such code; `attach` and `global` also list the skills, agents and commands a bindle brings, for information (decided 2026-11-27: turning one on should be a choice made knowing what it brings, with `--dry-run` to see it first) | Instructions in skills and rules, which are trusted like any plugin's |

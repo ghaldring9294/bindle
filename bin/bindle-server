@@ -16,7 +16,7 @@ from bindle.core import VERSION, BindleError  # noqa: E402
 from bindle.commands import (cmd_attach, cmd_detach, cmd_doctor, cmd_list,  # noqa: E402
                              cmd_new, cmd_sync)
 from bindle.promote import (cmd_collect, cmd_outbox_add, cmd_outbox_clean,  # noqa: E402
-                            cmd_outbox_list, cmd_outbox_remove, cmd_promote, cmd_terms)
+                            cmd_leaks, cmd_outbox_list, cmd_outbox_remove, cmd_promote, cmd_terms)
 from bindle.global_rules import cmd_global  # noqa: E402
 from bindle.machine import cmd_machine  # noqa: E402
 from bindle.upgrade import cmd_update, cmd_upgrade  # noqa: E402
@@ -210,6 +210,15 @@ TOOLS = [
         }
     },
     {
+        "name": "leaks",
+        "description": (
+            "Look for each bindle's private terms in every other bindle on this machine (memories, notes, "
+            "rules, skills). Prints where only (bindle, file, line, term), never the text. An occasional "
+            "audit: judge each hit with the user (a real leak, or a coincidence such as a public name)."
+        ),
+        "inputSchema": {"type": "object", "properties": {}}
+    },
+    {
         "name": "terms",
         "description": (
             "Suggest private terms for a bindle from the domain folder's repos "
@@ -318,6 +327,7 @@ DISPATCH = {
     "upgrade": cmd_upgrade,
     "promote": cmd_promote,
     "terms": cmd_terms,
+    "leaks": cmd_leaks,
     "collect": cmd_collect,
     "outbox_add": cmd_outbox_add,
     "outbox_list": cmd_outbox_list,
@@ -359,6 +369,8 @@ def build_args(name, a):
                                remove=a.get("remove", False), dry_run=a.get("dry_run", False))
     if name == "terms":
         return SimpleNamespace(bindle=a["bindle"], folder=a.get("folder"))
+    if name == "leaks":
+        return SimpleNamespace()
     if name == "collect":
         return SimpleNamespace(source=a["source"], into=a["into"], items=a.get("items"),
                                all=a.get("all", False), allow=a.get("allow", []),

@@ -6,7 +6,7 @@ from .commands import cmd_attach, cmd_detach, cmd_doctor, cmd_install, cmd_list,
 from .core import VERSION, BindleError
 from .global_rules import cmd_global
 from .machine import cmd_machine
-from .promote import KINDS, PROMOTE_KINDS, cmd_collect, cmd_outbox_add, cmd_outbox_clean, cmd_outbox_list, cmd_outbox_remove, cmd_promote, cmd_terms
+from .promote import KINDS, PROMOTE_KINDS, cmd_collect, cmd_leaks, cmd_outbox_add, cmd_outbox_clean, cmd_outbox_list, cmd_outbox_remove, cmd_promote, cmd_terms
 from .upgrade import cmd_update, cmd_upgrade
 
 FOLDER_HELP = "the folder you launch Claude from (default: here)"
@@ -138,6 +138,9 @@ def build_parser():
     s.add_argument("bindle", help="the bindle's name or path")
     s.add_argument("folder", nargs="?", help="the domain folder to look in (default: the folder a .bindle sits in, else here)")
     s.set_defaults(fn=cmd_terms)
+
+    s = sub.add_parser("leaks", help="look for each bindle's private terms in your other bindles (where only, never the text)")
+    s.set_defaults(fn=cmd_leaks)
 
     s = sub.add_parser("collect", help="move approved outbox items into another bindle")
     s.add_argument("source", help="the bindle whose outbox to collect from, by name or path")
