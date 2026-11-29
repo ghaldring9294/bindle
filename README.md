@@ -165,7 +165,7 @@ Its memories are then listed at session start and readable, and locked against e
 ```
 bindle attach acme ~/bindles/craft
 ```
-What you write in craft isn't checked against acme's private terms (only promotion is), so keep acme's specifics out of craft's files yourself; craft's `rules.md` is a good place to say so.
+What you write in craft isn't checked against acme's private terms (only promotion is), so keep acme's specifics out of craft's files yourself; craft's `rules.md` is a good place to say so. Now and then, ask Claude to check your bindles for leaks (`bindle leaks`): it finds each bindle's private terms in the others and says where.
 
 **The same tools on every machine.** Put the domain's MCP servers in its bindle's `.mcp.json` (see [Configuration](docs/reference.md#configuration)), with secrets as environment variables; in a session where the bindle is writable, Claude can add them ("add our tracker's MCP server to acme"). On each machine, set the variables once; every folder the bindle is attached to then has the same tools.
 

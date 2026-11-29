@@ -105,6 +105,80 @@ def cmd_terms(args):
     return 0
 
 
+LEAK_SKIP = {"bindle.json", "private-terms.txt", "hooks"}  # bindle's own machinery and managed hooks
+
+
+def term_key(t):
+    """One key for the spellings two bindles might list for the same name ("SPPLT" and "SPPLT-")."""
+    return t.lower().rstrip("-_.:/#")
+
+
+def bindle_lines(b):
+    """(path, line number or None for the file name, text) for every file in the bindle that could leave the
+    machine: tracked and untracked, not ignored, and not bindle's own machinery."""
+    for rel in sorted((git(b["root"], "ls-files", "-co", "--exclude-standard") or "").splitlines()):
+        f = b["root"] / rel
+        if rel.split("/")[0] in LEAK_SKIP or not f.is_file():
+            continue
+        yield rel, None, rel
+        for n, line in enumerate(f.read_bytes().decode("utf-8", errors="ignore").splitlines(), 1):
+            yield rel, n, line
+
+
+def cmd_leaks(args):
+    """An occasional check, after the fact, for what judgment missed: each bindle's private terms in every other
+    bindle's files. Only where (bindle, file, line, term) is printed, never the text around it, so the audit
+    itself doesn't carry one domain's content into a session working in another."""
+    bindles = sorted(known_bindles()[0].values(), key=lambda b: b["name"])
+    terms_of = {b["name"]: private_terms(b) for b in bindles}
+    if not any(terms_of.values()):
+        print("No bindle lists private terms, so there's nothing to check. Add a domain's terms to its "
+              "private-terms.txt (the terms tool suggests some).")
+        return 0
+    listed_by = {}
+    for name, terms in terms_of.items():
+        for t in terms:
+            listed_by.setdefault(term_key(t), {"term": t, "by": set(), "in": {}})["by"].add(name)
+    # A term two bindles list (a personal bindle listing an employer's names so promotion never carries them out)
+    # has no clear home: its hits are counted, not listed, so they don't bury the rest.
+    shared = {k: v for k, v in listed_by.items() if len(v["by"]) > 1}
+    found = False
+    for owner in bindles:
+        terms = terms_of[owner["name"]]
+        if not terms:
+            continue
+        hits, others = [], [b for b in bindles if b["name"] != owner["name"]]
+        for other in others:
+            for rel, n, text in bindle_lines(other):
+                for t in terms_in(text, terms):
+                    if term_key(t) in shared:
+                        lines, files = shared[term_key(t)]["in"].setdefault(other["name"], [0, set()])
+                        shared[term_key(t)]["in"][other["name"]] = [lines + 1, files | {rel}]
+                    else:
+                        hits.append((other["name"], rel, n, t))
+        if not hits:
+            print(f"{owner['name']}'s private terms: none found in {', '.join(b['name'] for b in others) or 'no other bindle'}.")
+            continue
+        found = True
+        print(f"{owner['name']}'s private terms, found in other bindles (where only; open each file to judge it):")
+        for name, rel, n, t in hits:
+            print(f"  {name}: {rel}{f':{n}' if n else ' (file name)'}  {t}")
+    counted = sorted((v for v in shared.values() if v["in"]), key=lambda v: v["term"].lower())
+    if counted:
+        found = True
+        print("Listed by more than one bindle, so whose it is isn't clear (counts only; look where it's unexpected):")
+        for v in counted:
+            where = "; ".join(f"{b}: {lines} line(s) in {len(files)} file(s)" for b, (lines, files) in sorted(v["in"].items()))
+            print(f"  {v['term']} (listed by {', '.join(sorted(v['by']))}): {where}")
+    skipped = [name for name, terms in terms_of.items() if not terms]
+    if skipped:
+        print(f"No private terms listed for {', '.join(skipped)}, so nothing was checked for them.")
+    if found:
+        print("A hit is a prompt to look, not proof of a leak: reword it, move it to the bindle it belongs to "
+              "(through promotion, if that bindle is read-only here), or leave it if it's a coincidence (a public name).")
+    return 0
+
+
 def draft_files(src):
     """Every file in a draft (a file, or a folder walked without following links). Refuses symlinks: a link
     could carry content from anywhere into the target without being checked."""
