@@ -1080,7 +1080,7 @@ class DocsTest(unittest.TestCase):
     # The reference doc is how people learn the commands; a command it doesn't list is one nobody finds.
     def test_reference_lists_every_command(self):
         reference = (bindle.BASE / "docs" / "reference.md").read_text(encoding="utf-8")
-        parser_cmds = ["install", "new", "attach", "detach", "doctor", "sync", "update", "upgrade", "outbox add", "outbox list", "collect", "terms", "outbox clean", "outbox remove", "list", "promote", "session-check", "global", "machine"]
+        parser_cmds = ["install", "new", "attach", "detach", "doctor", "sync", "update", "upgrade", "outbox add", "outbox list", "collect", "terms", "outbox clean", "outbox remove", "list", "promote", "session-check", "global", "machine", "leaks"]
         import argparse
         sub = next(a for a in bindle.build_parser()._actions if isinstance(a, argparse._SubParsersAction))
         self.assertEqual(sorted(sub.choices), sorted({c.split()[0] for c in parser_cmds}))
@@ -1167,7 +1167,7 @@ class DocsTest(unittest.TestCase):
         import argparse
         sub = next(a for a in bindle.build_parser()._actions if isinstance(a, argparse._SubParsersAction))
         mcp_tool_names = {"list", "doctor", "attach", "detach", "new", "sync", "update", "upgrade",
-                          "promote", "terms", "collect", "global", "machine"}
+                          "promote", "terms", "collect", "global", "machine", "leaks"}
         cli_only = {"install", "session-check"}
         for c in sub.choices:
             if c == "outbox":
@@ -1858,6 +1858,65 @@ class TermsTest(BindleTest):
         before = (domain / ".bindle" / "private-terms.txt").read_text(encoding="utf-8")
         self.run_cli("terms", domain / ".bindle")
         self.assertEqual((domain / ".bindle" / "private-terms.txt").read_text(encoding="utf-8"), before)
+
+
+class LeaksTest(BindleTest):
+    """Nothing checks a memory at write time (a guardrail, not enforcement), so an occasional audit finds a
+    domain's terms that reached another bindle anyway."""
+
+    def setUp(self):
+        super().setUp()
+        self.acme = self.make_bindle("acme")
+        self.personal = self.make_bindle("personal")
+        (self.acme / "private-terms.txt").write_text("# terms\nAcme\nACME-\n", encoding="utf-8")
+        (self.acme / "memory" / "deploys.md").write_text("Acme deploys on Fridays.\n", encoding="utf-8")
+
+    # A session in personal with acme's code open saved acme's specifics; the audit has to say where.
+    def test_finds_a_domains_term_in_another_bindle_by_file_and_line(self):
+        (self.personal / "memory" / "envs.md").write_text("# Envs\nSee ACME-123 for the secret-sauce queue.\n", encoding="utf-8")
+        code, out = self.run_cli("leaks")
+        self.assertEqual(code, 0, out)
+        self.assertIn("personal: memory/envs.md:2  ACME-", out)
+        # Printing the line would carry acme's content into the session running the audit.
+        self.assertNotIn("secret-sauce", out)
+
+    # A domain's own files are where its terms belong; reporting them would bury real leaks.
+    def test_a_bindles_own_terms_in_its_own_files_are_not_hits(self):
+        code, out = self.run_cli("leaks")
+        self.assertIn("acme's private terms: none found in personal.", out)
+        self.assertNotIn("deploys.md", out)
+
+    # A file named after the domain leaks it even when its text doesn't.
+    def test_a_term_in_a_file_name_is_a_hit(self):
+        (self.personal / "notes" / "acme-envs.md").write_text("queues\n", encoding="utf-8")
+        self.assertIn("personal: notes/acme-envs.md (file name)  Acme", self.run_cli("leaks")[1])
+
+    # A personal bindle lists an employer's names so promotion never carries them out of it. Whose name it is
+    # isn't clear then: listing every hit buried the rest under the employer's own files (found on a real
+    # machine), and skipping them hid the employer's names in personal. So they're counted per bindle.
+    def test_a_term_two_bindles_list_is_counted_not_listed(self):
+        (self.personal / "private-terms.txt").write_text("acme\nACME\n", encoding="utf-8")  # two spellings, one name
+        (self.personal / "memory" / "x.md").write_text("Acme came up.\nAnd Acme again.\n", encoding="utf-8")
+        out = self.run_cli("leaks")[1]
+        self.assertNotIn("personal: memory/x.md:1", out)
+        self.assertIn("Acme (listed by acme, personal): acme:", out)
+        self.assertIn("; personal: 2 line(s) in 1 file(s)", out)
+
+    # "PROJ" in one list and the ticket prefix "PROJ-" in another are the same name.
+    def test_a_ticket_prefix_and_its_bare_name_are_one_shared_term(self):
+        (self.personal / "private-terms.txt").write_text("acme-\n", encoding="utf-8")
+        (self.personal / "memory" / "x.md").write_text("See ACME-12.\n", encoding="utf-8")
+        self.assertIn("listed by acme, personal", self.run_cli("leaks")[1])
+
+    # Ignored files (machine-local settings) never leave the machine, so they can't leak a domain anywhere.
+    def test_ignored_files_are_skipped(self):
+        (self.personal / ".gitignore").write_text("local.txt\n", encoding="utf-8")
+        (self.personal / "local.txt").write_text("Acme paths\n", encoding="utf-8")
+        self.assertNotIn("local.txt", self.run_cli("leaks")[1])
+
+    # Without terms the audit can't see a bindle's leaks; saying so keeps a clean report from reading as safe.
+    def test_names_the_bindles_it_could_not_check(self):
+        self.assertIn("No private terms listed for personal", self.run_cli("leaks")[1])
 
 
 class AudienceWritesTest(BindleTest):

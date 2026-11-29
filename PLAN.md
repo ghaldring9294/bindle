@@ -2,7 +2,7 @@
 
 Where bindle stands and what's next. The design and the reasons behind it are in [docs/design.md](docs/design.md); what changed in each version is in [CHANGELOG.md](CHANGELOG.md). Update this when work lands or priorities change.
 
-## Where it stands (2026-11-28, v0.40.1)
+## Where it stands (2026-11-28, v0.41.0)
 
 - **The tool:** the commands in README's table (tests keep the README, `/bindle` and AGENTS.md in step with the CLI); one Python implementation shared by the CLI and every bindle's hooks; unit tests in CI (macOS, Linux and Windows) plus an end-to-end test against real Claude Code.
 - **In use on three machines:** a personal laptop and a Windows PC with the personal bindle writable; a work machine with its domain bindle writable (notes, memories, rules, skills moved in) and a shared craft bindle read-only. Memories round-trip between machines through git, including from Windows.
@@ -12,6 +12,12 @@ Where bindle stands and what's next. The design and the reasons behind it are in
 ## Next steps
 
 **Standing requirement (2026-11-24):** everything bindle ships works on macOS, Windows and Linux. Unit tests run on all three in CI; anything CI can't reach (Claude Code's own behaviour, such as how it resolves paths) gets a manual check on a real machine of each OS before it's called done, and an assumption in the contract test (step 1).
+
+**Done (2026-11-28, v0.41.0): a leak audit across bindles (`bindle leaks`).** Decided (David, 2026-11-28): the boundary stays a guardrail, not enforcement, so nothing checks a memory or note at write time; a session working in one domain with another's code open relies on judgment not to save the other's specifics. An occasional audit catches what judgment missed, with no friction day to day.
+- Each bindle's private terms against every other known bindle's files (file names and lines; skips `.git`, `bindle.json`, `private-terms.txt` and the managed hooks). Code matches; Claude judges each hit with the person.
+- Prints only bindle, file, line and term, never the text, so the audit doesn't carry one domain's content into the session running it. Names the bindles with no terms, so a clean report isn't read as safe.
+- A hit is a prompt to look, as with promotion: reword it, move it, or leave a coincidence. No allow list yet; add one only if coincidences get noisy.
+- **Open: messages between sessions.** Claude Code sessions can message each other, and a note can cross from one domain's session to another's with no check. Decided (David, 2026-11-28): the message should go through (no friction); the receiving session is the one to be careful about what it keeps from it (a note's content is the sender's domain, not the receiver's to save). Where that guidance lives (the template's `AGENTS.md`, `/bindle`) is still to decide.
 
 **Done (2026-11-24, v0.29.0): `bindle global <name>`**, so a bindle's `rules.md` is always on: every folder and every subagent, not only folders where the bindle is attached. Built as planned below; the design and probe results are in docs/design.md ("Always-on rules"). Probed on macOS (Claude Code v2.1.331): absolute and `@~/` imports both load at user level, inside and outside the home folder, with no approval; spaces escaped as `\ ` work; an import from the system temp folder didn't load (cause unknown). Chosen form: absolute path, forward slashes, escaped spaces.
 - **Manual checks before calling it done on each OS** (CI can't run Claude Code), each with the headless marker technique (a marker file imported by the user `CLAUDE.md`, a fresh `claude -p` session that also spawns a subagent):
@@ -146,3 +152,4 @@ Where bindle stands and what's next. The design and the reasons behind it are in
 - **2026-11-28:** v0.39.1: `promote --replace` with `--description` updates a memory's index line (found updating a craft memory: the old line stayed). Releases tagged again from v0.38.0; each merged PR is a release.
 - **2026-11-28:** v0.40.0: promote within one bindle, so a read-only bindle's own items change in one reviewed step (asked for: guardrails, not friction; "if I tell you to update something, I should be able to").
 - **2026-11-28:** v0.40.1: the `update` MCP tool returns all its output (the hand-over after the pull wrote past the server's capture, into its JSON-RPC stream).  Tests: focused locally, full suite in CI (AGENTS.md rule 5).
+- **2026-11-28:** v0.41.0: `bindle leaks`, an after-the-fact audit for each bindle's private terms in the others (asked for: the boundary stays a guardrail; catch what judgment missed without friction at write time). Prints where only, never the text.

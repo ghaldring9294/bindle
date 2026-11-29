@@ -2,6 +2,12 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.41.0 (2026-11-28)
+
+No upgrade needed. Run `bindle update`, then restart Claude Code.
+
+- **`bindle leaks`: an audit for what slipped through.** Nothing checks what a session saves into its own bindle, so a session in one domain with another's code open could save that domain's names in its memories or notes. `bindle leaks` (or ask Claude to "check my bindles for leaks") looks for each bindle's private terms in every other bindle's files and prints where only (bindle, file, line, term), never the text around it.
+
 ## 0.40.1 (2026-11-28)
 
 No upgrade needed. Run `bindle update`, then restart Claude Code.
