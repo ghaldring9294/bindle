@@ -162,6 +162,20 @@ def changed_paths(root, *pathspec):
     return paths
 
 
+def rename_sources(root, *pathspec):
+    """The old paths of staged renames (`git mv`), which changed_paths leaves out: a commit of only the new paths
+    would leave the old ones' deletion staged."""
+    r = git(root, "status", "--porcelain", "-z", "--untracked-files=no", "--", *pathspec)
+    entries, sources, i = (r.stdout if r.returncode == 0 else "").split("\0"), [], 0
+    while i < len(entries):
+        if len(entries[i]) > 3 and entries[i][0] in "RC":
+            if entries[i][0] == "R" and i + 1 < len(entries):
+                sources.append(entries[i + 1])
+            i += 1
+        i += 1
+    return sources
+
+
 def unmerged_paths(root):
     """Files left mid-conflict (conflict markers in them); committing them would push the markers."""
     out = git_out(root, "diff", "--name-only", "-z", "--diff-filter=U") or ""
@@ -334,7 +348,11 @@ def sync_push(root, log):
     ready = [p for p in changed if p not in hits]
     if ready:
         message = f"Memories and notes from {socket.gethostname().split('.')[0]} on {datetime.date.today()}"
-        if git(root, "add", "-A", "--", *ready).returncode != 0 or git(root, "commit", "-q", "-m", message, "--", *ready).returncode != 0:
+        # A deletion already staged (a `git mv` or `git rm` by hand) is in neither the worktree nor the index, and
+        # `git add` of it fails the whole call: stage the rest, and commit the moves' old paths with them.
+        stage = [p for p in ready if (Path(root) / p).exists() or git(root, "ls-files", "--error-unmatch", "--", p).returncode == 0]
+        commit = ready + rename_sources(root, *paths)
+        if (stage and git(root, "add", "-A", "--", *stage).returncode != 0) or git(root, "commit", "-q", "-m", message, "--", *commit).returncode != 0:
             return log.say("commit failed", problem=True)
         log.say("committed memory and note changes")
     push_leftovers(root, log)
