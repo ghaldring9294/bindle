@@ -2,6 +2,13 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.41.2 (2026-12-01)
+
+No upgrade needed.
+
+- **README rewritten problem-first.** It opens with the three gaps bindle fills (across repos, across machines, across domains), then install, getting started (now with `--repos`), how it works, and a new section on moving from a single `CLAUDE.md`. Install details and most scenarios moved to `docs/reference.md` (new Installing and Scenarios sections); nothing was dropped.
+- **No bindle name is special.** The docs describe a global bindle with explicit writes, not "craft"; craft is only the example name. Onboarding now asks what to call that bindle, suggesting `craft`. After the first rule, it suggests turning on explicit writes for a bindle that will replace your `CLAUDE.md`, and leaves the choice to you.
+
 ## 0.41.1 (2026-11-30)
 
 Run `bindle upgrade`: the sync hook inside every bindle changed.

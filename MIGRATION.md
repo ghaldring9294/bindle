@@ -6,7 +6,7 @@ You (Claude Code) are moving this machine's existing Claude setup into bindles. 
 
 1. **Inventory before action.** Produce an inventory and a proposed mapping table, then wait for approval.
 2. **Nothing is deleted.** The old memory folders stay where they are until the person says they can go.
-3. **Secure-first.** Each item goes to exactly one bindle. When unsure, choose the domain's own bindle, never one used in other folders. A bindle used across domains (a craft bindle) receives only general material (methods, skills, habits), one item at a time, each the person's explicit call, rewritten without the domain's specifics.
+3. **Secure-first.** Each item goes to exactly one bindle. When unsure, choose the domain's own bindle, never one used in other folders. A bindle used across domains (a global toolkit, whatever its name) receives only general material (methods, skills, habits), one item at a time, each the person's explicit call, rewritten without the domain's specifics.
 4. **Remotes are the person's call.** Never add or push a remote. A work bindle goes only to storage the employer allows.
 5. **Ask choices as a select.** When the person picks from a few options (yes or no, which bindle, which kind, approve or edit or drop), ask with the AskUserQuestion tool so they can arrow through them: recommended option first, and the question names the item, since the dialog can hide what you wrote before it. Answers they have to type (a path, a name, private terms) stay plain questions, as does everything when that tool isn't available.
 
@@ -26,7 +26,7 @@ Then, for the domain:
 - `~/.claude/settings.json` hooks: note which are general tools and which are domain ones
 - Notes folders the person points to
 
-Record, per item: path, one-line purpose, destination (`<domain bindle>`, `<craft bindle>`, `stays put`, or `unsure`).
+Record, per item: path, one-line purpose, destination (`<domain bindle>`, `<global bindle>`, `stays put`, or `unsure`).
 
 ## Step 2: Propose the mapping
 
@@ -47,6 +47,6 @@ Present the table. Flag every `unsure`. Wait for approval.
 - `bindle doctor <folder>`: the right bindles are on, the right one is writable, no problems.
 - A fresh session started from the folder recalls a known memory and lists the bindle's skills (`<bindle>:<skill>`). So does one started from a repo inside it, if the person starts sessions there.
 - Every old memory folder found in step 1 is accounted for in the mapping: moved, merged into an existing memory, or left out on purpose.
-- The craft bindle contains nothing domain-specific.
+- The global bindle contains nothing domain-specific.
 
 Report results and anything you couldn't classify.
