@@ -2,6 +2,13 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.41.3 (2026-12-01)
+
+No upgrade needed. For contributors only.
+
+- **`.claude/settings.local.json` is ignored in this repo,** so a contributor's per-folder settings (personal paths) can't be committed.
+- **AGENTS.md explains the failing `bindle` project MCP server** in a clone of this repo: decline Claude Code's prompt to enable it; the installed plugin already provides the server.
+
 ## 0.41.2 (2026-12-01)
 
 No upgrade needed.
