@@ -4,3 +4,6 @@
 # Python bytecode (from running tests / importing hooks)
 __pycache__/
 *.pyc
+
+# Claude Code's per-folder settings: personal paths, never shared
+.claude/settings.local.json
