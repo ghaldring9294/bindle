@@ -2473,6 +2473,24 @@ class SyncTest(BindleTest):
         self.assertIn("a fact", pushed)
         self.assertIn("memory/fact.md", bindle.git(self.remote, "ls-tree", "-r", "--name-only", "HEAD"))
 
+    # Moving memories into a project folder by hand (`git mv`) stages their deletion; `git add` of those paths
+    # failed the whole commit, so no memory synced until someone committed by hand (a real session, 2026-11-30).
+    def test_memories_moved_or_removed_with_git_still_sync(self):
+        for name in ("moved.md", "gone.md"):
+            (self.laptop / "memory" / name).write_text(name + "\n", encoding="utf-8")
+        self.hook(self.laptop, self.laptop_folder, "session-end.sh")
+        (self.laptop / "projects/web").mkdir(parents=True)
+        bindle.git(self.laptop, "mv", "memory/moved.md", "projects/web/moved.md")
+        bindle.git(self.laptop, "rm", "-q", "memory/gone.md")
+        (self.laptop / "memory/new.md").write_text("new\n", encoding="utf-8")
+        self.hook(self.laptop, self.laptop_folder, "session-end.sh")
+        pushed = bindle.git(self.remote, "ls-tree", "-r", "--name-only", "HEAD")
+        self.assertIn("projects/web/moved.md", pushed)
+        self.assertIn("memory/new.md", pushed)
+        self.assertNotIn("memory/moved.md", pushed)
+        self.assertNotIn("memory/gone.md", pushed)
+        self.assertEqual(bindle.git(self.laptop, "status", "--porcelain", "--", "memory", "projects"), "")
+
     # Removing a secret in a later commit doesn't take it out of history; pushing both commits would leak it.
     def test_a_secret_committed_then_removed_is_never_pushed(self):
         head = bindle.git(self.remote, "rev-parse", "HEAD")
