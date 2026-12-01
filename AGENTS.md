@@ -14,7 +14,7 @@ A CLI that carries one person's Claude Code setup between machines while keeping
 - `templates/bindle/hooks/bindle_hook.py`: the one implementation of the hooks, sync, the writable check, the secret check and reading the `bindle global` block. The CLI imports it from the template (`core.hooks()`), so never reimplement that logic in the CLI.
 - `tests/`: `python3 -m unittest discover -s tests` (fast, fake `claude`); `tests/e2e.sh` (real Claude Code in a scratch folder; costs a few short sessions).
 - `.claude-plugin/`: the plugin manifest (`plugin.json`, `marketplace.json`); bindle itself is a Claude Code plugin, installable with `/plugin marketplace add`.
-- `.mcp.json`: declares the MCP server the plugin provides; Claude Code starts `bin/bindle-server` when the plugin loads.
+- `.mcp.json`: declares the MCP server the plugin provides; Claude Code starts `bin/bindle-server` when the plugin loads. Opened in a clone of this repo, Claude Code also offers it as a project server: decline that (or list `bindle` in `disabledMcpjsonServers`), since `${CLAUDE_PLUGIN_ROOT}` is empty outside a plugin, so it fails to start, and the installed plugin already provides it.
 - `commands/bindle.md`: the `/bindle` command, provided by the plugin. It's how Claude in **any** session understands bindle and handles requests like "attach craft here", so it must describe every tool and when to use it.
 - `commands/docs.md`: the `/bindle:docs` command; prints links to the README, design doc, migration guide and changelog.
 - `skills/promote/`: the promotion skill (`/bindle:promote`), provided by the plugin. Drafting is judgment; the `promote` tool (or `outbox_add` then `collect`, for a target on another machine) does every write and check.
