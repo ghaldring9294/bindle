@@ -2,6 +2,12 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.41.1 (2026-11-30)
+
+Run `bindle upgrade`: the sync hook inside every bindle changed.
+
+- **Sync no longer stalls on memories moved or removed with git.** A `git mv` or `git rm` in `memory/`, `projects/` or `notes/` stages a deletion, and sync's `git add` of that path failed the whole commit ("commit failed"), so nothing synced until someone committed by hand. Sync now stages only paths git can add, and commits a move's old path with its new one.
+
 ## 0.41.0 (2026-11-28)
 
 No upgrade needed. Run `bindle update`, then restart Claude Code.
