@@ -16,6 +16,8 @@ I go to a lot of AI meetups. I'll build something there, take it to work to try 
 
 So bindle splits context by **domain**. My **craft** is the toolkit I load everywhere, a portable `CLAUDE.md`. Each job or client gets its own bindle, used only in that job's folders. Moving something from one to another is deliberate: a general rewrite I approve, checked for private names and secrets. Guardrails, not walls: the only hard stop is a secret.
 
+My work machine ended up as exactly that: my craft plus my work's bindle, and nothing else. The same split fits a freelancer or anyone with several clients: one bindle per client, each loaded only in that client's folders, which a project-scoped `CLAUDE.md` can't do.
+
 ## What it fills in
 
 Claude Code's context is either per repo (`CLAUDE.md`) or global (`~/.claude/CLAUDE.md`). bindle adds:
