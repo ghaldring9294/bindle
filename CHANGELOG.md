@@ -2,6 +2,15 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.42.0 (2026-12-02)
+
+No upgrade needed. Run `bindle update`, then restart Claude Code, for the new skill.
+
+- **New skill: `/bindle:memory-audit`.** Ask Claude to "audit my memories": a script measures a bindle's (or any folder's) memories, Claude judges each against "would a future session act differently without it, and couldn't it find it quickly in code, docs or a ticket?", proposes keep, trim, merge, prune or promote in a worksheet in the bindle's `notes/memory-audit-<date>/`, and changes nothing until you approve.
+- **`bindle doctor` points to it.** Its warnings about a large global `rules.md` and memory index, and about a read-only memory index too long for the hook, now suggest the audit; so does `bindle global`.
+- **Onboarding shows isolation instead of only telling.** The demo step says when your own `~/.claude/CLAUDE.md` (Claude Code's global layer) still loads everywhere, offers a 30-second check (remember something in the demo folder, ask about it elsewhere), and frames migration as finishing the separation.
+- **Docs:** MIGRATION.md ends with an optional memory audit; the reference has a new scenario, "A project that spans domains" (pointers, never copies).
+
 ## 0.41.4 (2026-12-02)
 
 No upgrade needed. The README is shorter and leads with why bindle exists, in its author's words; the terms table and the employee scenario moved to the reference.

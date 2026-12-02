@@ -19,7 +19,7 @@ WINDOWS = os.name == "nt"
 BASE = Path(os.path.realpath(__file__)).parent.parent
 TEMPLATE = BASE / "templates" / "bindle"
 LAYOUT = 1
-VERSION = "0.41.4"
+VERSION = "0.42.0"
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # Files bindle owns inside every bindle; doctor flags copies that drifted from the template.
 MANAGED = ["hooks/bindle_hook.py", "hooks/run", "hooks/hooks.json"]
@@ -28,6 +28,8 @@ OBSOLETE = ["hooks/print-memory.sh", "hooks/lib.sh", "hooks/session-start.sh", "
 # SessionStart hook output is capped at 10,000 characters; leave room for the header line.
 RULES_LIMIT = 9000
 HOOK_OUTPUT_LIMIT = 10000
+# Where a memory-size warning points: the plugin's memory-audit skill finds what can go.
+AUDIT_HINT = 'ask Claude to "audit my memories" (/bindle:memory-audit)'
 
 
 class BindleError(Exception):
