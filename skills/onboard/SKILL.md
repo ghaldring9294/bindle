@@ -74,16 +74,28 @@ Tell them: "Now ~/onboard-demo has its own domain bindle. Memories saved there s
 
 Point out what this means in practice:
 - "In a session in ~/onboard-demo: <toolkit>'s rules apply, but memories go to the demo bindle."
-- "In a session anywhere else: <toolkit>'s rules apply, but the demo bindle's context is invisible."
+- "In a session anywhere else: <toolkit>'s rules apply, but the demo bindle's context doesn't load."
 - "If the demo bindle had private terms (company names, internal systems), promotion would catch them before anything leaves."
+
+Don't say bindle hides Claude Code's default memories: Claude Code already keeps those per project folder. What bindle adds is that a domain's memories load in every folder and repo of that domain, on every machine, and nowhere else.
+
+**Check the global layer.** Read the user `CLAUDE.md` (`$CLAUDE_CONFIG_DIR/CLAUDE.md` when that's set, else `~/.claude/CLAUDE.md`). If it has anything outside bindle's marked block (`<!-- bindle global: start … -->` to `<!-- bindle global: end -->`), say so plainly, or they'll see it load in the demo and think isolation is broken:
+
+> "Your `~/.claude/CLAUDE.md` has your own instructions in it, outside the part bindle manages. That file is Claude Code's global layer: it loads in every session, the demo folder included. Moving its domain-specific parts into bindles (the migration step, next) is what completes the separation."
+
+**Show it, in 30 seconds.** Attachments take effect from the next session, so offer a check they can run once this setup is done:
+
+> "Start a new session in ~/onboard-demo and say 'remember the demo password is banana'. Then start a session anywhere else and ask what the demo password is: Claude won't know. Back in ~/onboard-demo, it will."
 
 Then: "This demo folder is yours to delete any time — it's just to show how the pieces fit. When you start a real project or job, `bindle new` creates the real one."
 
-## 5. Migration
+## 5. Migration — finish the separation
 
-Check quickly whether they have existing Claude Code memories. Look for `~/.claude/memory/` or the default memory folder for the current project directory.
+Frame this as the last part of isolation: the demo shows the shape, and migration moves what they already have (their own `CLAUDE.md` lines, existing memories) to where it belongs, so each domain's context loads only in that domain.
 
-- If memories exist, mention it briefly: "I see some existing Claude Code memories. Want to bring them into bindles? I'll show you what's there and you pick what to keep." (Options: **Yes, let's look**, **Skip for now**)
+Check quickly whether they have existing Claude Code memories, or a user `CLAUDE.md` with content outside bindle's block. Look for `~/.claude/memory/` or the default memory folder for the current project directory.
+
+- If either exists, mention it briefly: "I see some existing Claude Code memories (or your own `CLAUDE.md`). Want to bring them into bindles, so each domain's part loads only in that domain? I'll show you what's there and you pick what to keep." (Options: **Yes, let's look**, **Skip for now**)
 - If yes: follow MIGRATION.md in the bindle repo. Inventory, show them, go step by step with approval.
 - If skip or nothing found: move on without ceremony.
 
@@ -110,8 +122,8 @@ Call `doctor` to show the final state. Then give them something concrete to try 
 > "Everything's set up. Here's how to see both pieces in action:
 >
 > 1. Start a new session in ~/onboard-demo — you'll see <toolkit>'s rules load (they're global) and the demo bindle receiving memories.
-> 2. Ask Claude to remember something ('remember that I prefer dark mode') — it goes into the demo bindle.
-> 3. Start a session somewhere else — <toolkit>'s rules still load, but the demo memory isn't there. That's context isolation: the demo's context stays in its domain.
+> 2. Say 'remember the demo password is banana' — it goes into the demo bindle.
+> 3. Start a session somewhere else and ask for the demo password — <toolkit>'s rules still load, but Claude won't know it. That's context isolation: the demo's context stays in its domain.
 >
 > The demo folder is safe to delete when you're done. To create a real domain bindle for a job or client: `bindle new`."
 

@@ -2,7 +2,7 @@
 
 Where bindle stands and what's next. The design and the reasons behind it are in [docs/design.md](docs/design.md); what changed in each version is in [CHANGELOG.md](CHANGELOG.md). Update this when work lands or priorities change.
 
-## Where it stands (2026-11-28, v0.41.0)
+## Where it stands (2026-12-02, v0.42.0)
 
 - **The tool:** the commands in README's table (tests keep the README, `/bindle` and AGENTS.md in step with the CLI); one Python implementation shared by the CLI and every bindle's hooks; unit tests in CI (macOS, Linux and Windows) plus an end-to-end test against real Claude Code.
 - **In use on three machines:** a personal laptop and a Windows PC with the personal bindle writable; a work machine with its domain bindle writable (notes, memories, rules, skills moved in) and a shared craft bindle read-only. Memories round-trip between machines through git, including from Windows.
@@ -170,3 +170,4 @@ Where bindle stands and what's next. The design and the reasons behind it are in
 - **2026-12-01:** v0.41.2: README rewritten problem-first (repos, machines, domains), detail moved to the reference; docs describe a global, explicit-writes bindle rather than "craft" (asked for: the name isn't special), and onboarding asks for its name, then suggests explicit writes without defaulting to them (easier to start; intentional once it replaces CLAUDE.md).
 - **2026-12-01:** v0.41.3: `.claude/settings.local.json` ignored in this repo; AGENTS.md says to decline the repo's `.mcp.json` as a project server (it duplicates the plugin's and fails without `${CLAUDE_PLUGIN_ROOT}`).
 - **2026-12-02:** v0.41.4: README cut to about half, opening with "dotfiles for Claude Code, scoped by domain" and a "Why I built it" section in the author's words (the meetup-to-work loop, craft as the toolkit you bring to a job); glossary and the employee scenario moved to the reference. The demo GIF is still to do.
+- **2026-12-02:** v0.42.0: `/bindle:memory-audit` ships with bindle (generalized from a personal toolkit skill: a script measures, Claude judges each memory, the person approves every change), and doctor's memory-size warnings point to it; onboarding's demo says when the person's own `CLAUDE.md` still loads everywhere and offers a 30-second isolation check, with migration framed as finishing the separation; a reference scenario for a project that spans domains (pointers, never copies).

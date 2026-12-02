@@ -567,6 +567,18 @@ class DoctorTest(BindleTest):
         self.assertIn("bindle upgrade acme", out)  # by name: attach registered it
         self.assertNotIn("&& git -C", out)
 
+    # Where a bindle is read-only its index reaches the session through the hook, and past the cap the rest is
+    # silently lost; the problem says how to shrink it, including the audit that finds what can go.
+    def test_flags_a_read_only_memory_index_too_long_for_the_hook_and_points_to_the_audit(self):
+        acme, personal, f = self.make_bindle("acme"), self.make_bindle("personal"), self.folder()
+        self.run_cli("attach", acme, f, "--writable")
+        self.run_cli("attach", personal, f)
+        (personal / "memory" / "MEMORY.md").write_text("- x\n" * bindle.core.HOOK_OUTPUT_LIMIT, encoding="utf-8")
+        code, out = self.run_cli("doctor", f)
+        self.assertEqual(code, 1)
+        self.assertIn("MEMORY.md is too long", out)
+        self.assertIn("/bindle:memory-audit", out)
+
     # Unsaved memories are the main way work gets lost between machines.
     def test_reports_uncommitted_memories_and_a_missing_remote(self):
         b, f = self.make_bindle("acme"), self.folder()
@@ -3102,6 +3114,71 @@ class GlobalRulesTest(BindleTest):
         out = self.run_cli("doctor", f)[1]
         self.assertIn("every session and subagent loads them", out)
         self.assertNotIn("rules.md is over", out)
+
+    # A size warning that doesn't say how to get smaller leaves people trimming by hand or not at all; it points to
+    # the audit skill, so that skill must ship with the plugin under the name the warning gives.
+    def test_size_warnings_point_to_the_memory_audit_skill_that_ships(self):
+        f = self.folder()
+        self.run_cli("attach", "craft", f)
+        (self.craft / "rules.md").write_text("x" * (bindle.global_rules.GLOBAL_RULES_WARN + 1), encoding="utf-8")
+        self.assertIn("/bindle:memory-audit", self.run_cli("global", "craft")[1])
+        self.assertIn("/bindle:memory-audit", self.run_cli("doctor", f)[1])
+        skill = (bindle.BASE / "skills" / "memory-audit" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("name: memory-audit", skill)
+
+
+class MemoryAuditTest(unittest.TestCase):
+    """The memory-audit skill judges each memory from the facts its script measures; a fact measured wrong turns into
+    a wrong call (pruning a memory that's listed, keeping one no index reaches), so the measurements are pinned here."""
+
+    def setUp(self):
+        self.tmp = Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(rmtree, self.tmp)
+        self.b = self.tmp / "acme"
+        mem = self.b / "memory"
+        mem.mkdir(parents=True)
+        (mem / "MEMORY.md").write_text("- [Listed](listed.md) - a listed memory\n- [Gone](gone.md) - deleted\n",
+                                       encoding="utf-8")
+        # CRLF, as a Windows checkout writes it: its frontmatter must still parse.
+        (mem / "listed.md").write_bytes(b"---\r\nname: listed\r\ndescription: A listed memory\r\ntype: user\r\n---\r\n"
+                                        b"See [[orphan]] and [[nowhere]] and ~/no-such-folder-for-audit.\r\n")
+        (mem / "orphan.md").write_text("---\nname: orphan\ndescription: Not in any index\ntype: feedback\n---\nBody.\n",
+                                       encoding="utf-8")
+        self.config = self.tmp / "claude-config"
+        self.config.mkdir()
+        (self.config / "CLAUDE.md").write_text("mine\n", encoding="utf-8")
+
+    def audit(self):
+        out = self.tmp / "work"
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config))
+        r = subprocess.run([sys.executable, str(bindle.BASE / "skills" / "memory-audit" / "audit.py"), str(self.b), str(out)],
+                           capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("2 memories", r.stdout)
+        return json.loads((out / "facts.json").read_text(encoding="utf-8"))
+
+    # An orphan is never recalled, a dangling index line sends Claude to nothing, and a broken [[link]] or missing
+    # path is a sign of a stale memory: the audit has to see each one, on every OS.
+    def test_measures_orphans_dangling_index_lines_broken_links_and_missing_paths(self):
+        facts = self.audit()
+        self.assertEqual(facts["orphans"], ["memory/orphan.md"])
+        self.assertEqual(facts["dangling_index_links"], ["memory/MEMORY.md -> gone.md"])
+        listed = next(m for m in facts["memories"] if m["file"] == "memory/listed.md")
+        self.assertEqual(listed["description"], "A listed memory")
+        self.assertEqual(listed["broken_links"], ["nowhere"])
+        self.assertEqual(listed["missing_paths"], ["~/no-such-folder-for-audit"])
+        orphan = next(m for m in facts["memories"] if m["file"] == "memory/orphan.md")
+        self.assertEqual(orphan["links_in"], 1)
+        self.assertFalse(orphan["has_why_how"])
+
+    # The always-loaded context is what every session pays for; it's read where Claude Code reads it, including
+    # $CLAUDE_CONFIG_DIR, so the budget check measures the person's real CLAUDE.md.
+    def test_counts_the_user_claude_md_and_its_imports_from_the_config_dir(self):
+        (self.config / "extra.md").write_text("y" * 30000, encoding="utf-8")
+        (self.config / "CLAUDE.md").write_text("mine\n@extra.md\n", encoding="utf-8")
+        facts = self.audit()
+        self.assertEqual(len(facts["always_loaded"]), 2)
+        self.assertTrue(any("always-loaded context" in w for w in facts["warnings"]))
 
 
 class MachineTest(BindleTest):
