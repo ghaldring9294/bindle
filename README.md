@@ -26,6 +26,8 @@ Claude Code's context is either per repo (`CLAUDE.md`) or global (`~/.claude/CLA
 - **Across machines:** save a memory on your laptop, and it's there on your desktop.
 - **Across domains:** a lesson moves only as a rewrite you approve, so the boundaries are worth trusting.
 
+A side effect: each session loads only its own domain's context, not everything you've ever saved, so Claude reads less and what it reads is relevant. Small, separate bindles are also easier to keep lean: duplicates and stale memories stand out.
+
 ## Install
 
 You need Claude Code 2.1.74 or later, git, and Python 3.9 or later, on macOS, Linux or Windows ([Windows notes](docs/reference.md#installing)). In Claude Code, run:
