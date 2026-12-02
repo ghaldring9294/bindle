@@ -69,7 +69,7 @@ flowchart LR
     F -- "on, read-only:<br/>skills and rules only" --> C
 ```
 
-No other domain's bindle loads at `~/acme`. More in [Everyday use](docs/reference.md#everyday-use), [Scenarios](docs/reference.md#scenarios) and [the design](docs/design.md).
+No other domain's bindle loads at `~/acme`. That isn't a lock: Claude can still read files elsewhere if you ask. It just doesn't reach for them automatically, and what loads by default is what shapes its answers. More in [Everyday use](docs/reference.md#everyday-use), [Scenarios](docs/reference.md#scenarios) and [the design](docs/design.md).
 
 ## Coming from one big CLAUDE.md
 
