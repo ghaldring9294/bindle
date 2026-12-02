@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 from . import machine
-from .core import (BindleError, claude, declared_bindles, directory_marketplaces, find_bindle, hooks, load_bindle, plugin_id,
+from .core import (AUDIT_HINT, BindleError, claude, declared_bindles, directory_marketplaces, find_bindle, hooks, load_bindle, plugin_id,
                    quote, read_json, real, set_lock, settings_path, user_settings_path, what_loads, write_json)
 
 HEADER = ("<!-- bindle global: start. Managed by `bindle global <name>` (`--off` removes one); "
@@ -162,7 +162,7 @@ def cmd_global(args):
     size = global_size(b["root"])
     if size > GLOBAL_RULES_WARN:
         print(f"  warning: its rules.md and memory index are {size:,} characters; every session and subagent loads "
-              f"them, so keep them under {GLOBAL_RULES_WARN:,}")
+              f"them, so keep them under {GLOBAL_RULES_WARN:,}: {AUDIT_HINT}")
     if not b["sync"]:
         print(f"  note: {b['name']} has sync off, so nothing pulls it; the session check says when it's behind its remote")
     return 0
@@ -253,7 +253,7 @@ def doctor_report():
         size = global_size(root)
         if size > GLOBAL_RULES_WARN:
             warnings.append(f"{b['name']}: its global rules.md and memory index are {size:,} characters, and every "
-                            f"session and subagent loads them; keep them under {GLOBAL_RULES_WARN:,}")
+                            f"session and subagent loads them; keep them under {GLOBAL_RULES_WARN:,}: {AUDIT_HINT}")
         behind = hooks().git_out(b["root"], "rev-list", "--count", "HEAD..@{upstream}")
         if behind and behind != "0":
             warnings.append(f"{b['name']} is {behind} commit(s) behind its remote (as of its last fetch), so its "
