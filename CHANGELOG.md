@@ -2,6 +2,12 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.41.5 (2026-12-05)
+
+No upgrade needed. For contributors only.
+
+- **Open work moved to [GitHub issues](https://github.com/ghaldring9294/bindle/issues);** PLAN.md is retired. Its decisions moved to docs/design.md (cross-platform principle, remotes, the leak audit's allow list, messages between sessions, probe results under Claude Code constraints); release history is this file.
+
 ## 0.41.4 (2026-12-05)
 
 No upgrade needed.
