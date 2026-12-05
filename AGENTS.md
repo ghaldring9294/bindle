@@ -4,7 +4,7 @@ Guidance for AI agents working in this repo (any agent; Claude Code reads it thr
 
 ## What bindle is
 
-A CLI that carries one person's Claude Code setup between machines while keeping each domain's context in its own place. A **bindle** is one domain's layer (personal, an employer, a client): a git repo shaped as a Claude Code plugin, with `memory/`, `notes/`, `rules.md`, skills and hooks. A folder turns bindles on in its `.claude/settings.local.json`; every attached bindle is on there and **at most one is writable** (new memories go to it). Read `docs/design.md` for the design and why; update it when a decision changes. `PLAN.md` has the status and next steps.
+A CLI that carries one person's Claude Code setup between machines while keeping each domain's context in its own place. A **bindle** is one domain's layer (personal, an employer, a client): a git repo shaped as a Claude Code plugin, with `memory/`, `notes/`, `rules.md`, skills and hooks. A folder turns bindles on in its `.claude/settings.local.json`; every attached bindle is on there and **at most one is writable** (new memories go to it). Read `docs/design.md` for the design and why; update it when a decision changes. Open work and next steps are [GitHub issues](https://github.com/ghaldring9294/bindle/issues): close or update the one a change resolves.
 
 ## Layout
 
@@ -37,6 +37,6 @@ A CLI that carries one person's Claude Code setup between machines while keeping
    - `docs/design.md`, when a decision or its reason changes
    - `templates/bindle/AGENTS.md`, when the bindle layout changes
    - this file's Layout, when a module or script is added, renamed or removed (a test checks it names every one, and only paths that exist)
-   - `CHANGELOG.md` for each release (a test checks its newest entry is `VERSION`), and `PLAN.md` (status, next steps, log)
+   - `CHANGELOG.md` for each release (a test checks its newest entry is `VERSION`)
 
    Before committing, check that nothing in these contradicts the change (grep for the command or term). Docs are written for a general audience.

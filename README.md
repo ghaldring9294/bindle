@@ -129,7 +129,7 @@ The original stays where it was. If a draft names one of the source's private te
 ## Links
 
 - [docs/reference.md](docs/reference.md): the full reference (everyday use, CLI commands, configuration, safety, troubleshooting, scenarios)
-- [docs/design.md](docs/design.md): the design and why it works this way; [PLAN.md](PLAN.md): status and next steps
+- [docs/design.md](docs/design.md): the design and why it works this way; [issues](https://github.com/ghaldring9294/bindle/issues): open work and next steps
 - [MIGRATION.md](MIGRATION.md): what Claude follows to move an existing setup into bindles
 - **Contributing:** `python3 -m unittest discover -s tests` runs the unit tests (a fake `claude`, fast); `tests/e2e.sh` runs the main flow against the real Claude Code. CI runs the unit tests on macOS (Python 3.9), Linux and Windows for each release tag and pull request, or by hand from the Actions tab (Run workflow); run them locally before every commit. [AGENTS.md](AGENTS.md) orients AI agents working on this repo.
 - **License:** MIT. See [LICENSE](LICENSE).
