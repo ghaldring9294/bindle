@@ -11,6 +11,12 @@ Where bindle stands and what's next. The design and the reasons behind it are in
 
 ## Next steps
 
+**Open (2026-12-05): found while moving a domain bindle's folder.** Seen with the plugin at 0.37.1 while the CLI was 0.41.3; recheck each on 0.41.3 before fixing.
+- **MCP tools and the folder:** MCP `detach` failed: `claude plugin uninstall <bindle> --scope local` returned an error with no text, and the same command run from inside the folder succeeded. In the same session MCP `doctor` said the bindle "isn't a git repo" while the CLI's `doctor` read it fine. Both point at the MCP server's environment (its cwd is the folder the session started in); 0.41.3's `claude()` passes `cwd=folder`, so this may already be fixed.
+- **Parallel promotions:** three `promote` calls into the same bindle at once left all three changes uncommitted ("Not committed in craft; commit by hand"); an earlier batch of three committed fine. Likely a git index race: serialize commits per target, or retry.
+- **Stale plugin went unnoticed:** the plugin stayed at 0.37.1 for about ten days while the CLI was at 0.41.3. The session check reported bindles needing an upgrade, but not the stale plugin. `claude plugin update bindle@bindle` fixed it.
+- **Moving a domain folder:** no command for it. Worked by detach, `mv`, then attach by path (the registry still held the old path, and attach by name said so clearly). A `bindle move`, or a documented recipe like the one for renaming, would help.
+
 **Standing requirement (2026-11-24):** everything bindle ships works on macOS, Windows and Linux. Unit tests run on all three in CI; anything CI can't reach (Claude Code's own behaviour, such as how it resolves paths) gets a manual check on a real machine of each OS before it's called done, and an assumption in the contract test (step 1).
 
 **Done (2026-11-28, v0.41.0): a leak audit across bindles (`bindle leaks`).** Decided (David, 2026-11-28): the boundary stays a guardrail, not enforcement, so nothing checks a memory or note at write time; a session working in one domain with another's code open relies on judgment not to save the other's specifics. An occasional audit catches what judgment missed, with no friction day to day.
