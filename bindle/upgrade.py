@@ -136,14 +136,27 @@ def cmd_upgrade(args):
 
 
 def pull_bindle(repo):
-    """Fast-forward bindle's own clone. Refuses rather than merge: a clone with local changes is someone's work."""
+    """Fast-forward bindle's own clone. Refuses rather than merge: a clone with local changes is someone's work.
+    Follows a remote that rewrote its history only when every local commit was already on the remote."""
     if git(repo, "rev-parse", "--git-dir") is None:
         raise BindleError(f"{repo} isn't a git clone; update bindle the way you installed it.")
     if git(repo, "status", "--porcelain", "--untracked-files=no"):
         raise BindleError(f"{repo} has uncommitted changes; commit or discard them, then run bindle update again.")
     before = git(repo, "rev-parse", "HEAD")
-    if subprocess.run(["git", "-C", str(repo), "pull", "-q", "--ff-only"]).returncode != 0:
-        raise BindleError(f"Couldn't fast-forward {repo} (see above); nothing was changed.")
+    seen = git(repo, "rev-parse", "@{upstream}")  # the remote's branch as of the last fetch
+    # --force: tags rewritten upstream replace the old ones
+    if (subprocess.run(["git", "-C", str(repo), "fetch", "-q", "--force", "--tags"]).returncode != 0
+            or not git(repo, "rev-parse", "@{upstream}")):
+        raise BindleError(f"Couldn't fetch {repo} (see above); nothing was changed.")
+    if git(repo, "merge-base", "--is-ancestor", "HEAD", "@{upstream}") is not None:
+        if git(repo, "merge", "-q", "--ff-only", "@{upstream}") is None:
+            raise BindleError(f"Couldn't fast-forward {repo} (an untracked file in the way?); nothing was changed.")
+    elif seen and git(repo, "merge-base", "--is-ancestor", "HEAD", seen) is not None:
+        # The remote rewrote its history, and everything here was already on it: following loses nothing.
+        git(repo, "reset", "-q", "--hard", "@{upstream}")
+        print(f"bindle: the remote's history was rewritten; {repo} now matches it", flush=True)
+    else:
+        raise BindleError(f"Couldn't fast-forward {repo}: it has commits the remote doesn't; nothing was changed.")
     return before != git(repo, "rev-parse", "HEAD")
 
 
