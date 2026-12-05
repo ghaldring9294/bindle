@@ -2,6 +2,13 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.41.4 (2026-12-05)
+
+No upgrade needed.
+
+- **`bindle update` follows a rewritten history.** When bindle's history on GitHub is rewritten, a clone that's clean and has nothing unpushed is reset to match instead of refusing to pull; a clone with commits of its own still refuses, as before. The release check fetches tags with `--force`, so retagged releases replace the old ones.
+- **The README says what to do if an update fails** (reinstall the plugin, or reset a clone).
+
 ## 0.41.3 (2026-12-01)
 
 No upgrade needed. For contributors only.

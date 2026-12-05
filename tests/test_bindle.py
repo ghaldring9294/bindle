@@ -825,6 +825,38 @@ class UpdateTest(InstallTest):
             upgrade.pull_bindle(clone)
         self.assertEqual((clone / "f.txt").read_text(encoding="utf-8"), "mine\n")
 
+    def rewrite_origin(self, origin):
+        """The remote replaces its history (say, to scrub a file): same content, new commits, a retagged release."""
+        g = lambda *a: subprocess.run(["git", "-C", str(origin), *a], check=True, capture_output=True)
+        g("tag", "v1.0.0")
+        g("checkout", "-q", "--orphan", "rewritten")
+        g("commit", "-qm", "one, rewritten")
+        g("branch", "-q", "-M", "rewritten", "master" if (origin / ".git/refs/heads/master").exists() else "main")
+        g("tag", "-f", "v1.0.0")
+
+    # A rewritten history upstream must not strand everyone's install: a clean clone with nothing unpushed follows it.
+    def test_pull_follows_a_rewritten_remote_when_nothing_local_would_be_lost(self):
+        from bindle import upgrade
+        origin, clone = self.clone_pair()
+        subprocess.run(["git", "-C", str(clone), "fetch", "-q", "--tags"], check=True)
+        self.rewrite_origin(origin)
+        upgrade.pull_bindle(clone)
+        head = lambda r, ref="HEAD": subprocess.run(["git", "-C", str(r), "rev-parse", ref],
+                                                   capture_output=True, text=True).stdout.strip()
+        self.assertEqual(head(clone), head(origin))
+        self.assertEqual(head(clone, "v1.0.0"), head(origin, "v1.0.0"))  # the release check sees the new tags
+
+    # But a clone with its own unpushed commit is someone's work: a rewrite upstream must not reset it away.
+    def test_pull_refuses_a_rewritten_remote_when_the_clone_has_unpushed_commits(self):
+        from bindle import upgrade
+        origin, clone = self.clone_pair()
+        (clone / "f.txt").write_text("mine\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(clone), "commit", "-qam", "mine"], check=True)
+        self.rewrite_origin(origin)
+        with self.assertRaises(bindle.core.BindleError):
+            upgrade.pull_bindle(clone)
+        self.assertEqual((clone / "f.txt").read_text(encoding="utf-8"), "mine\n")
+
     # The first thing update says is whether bindle itself changed; buffered, it once came out after everything else.
     def test_update_reports_its_own_pull_before_the_upgrade_output(self):
         self.make_bindle("acme")

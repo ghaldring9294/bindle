@@ -181,7 +181,7 @@ def refresh_tags(repo, max_age=86400):
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     env.setdefault("GIT_SSH_COMMAND", "ssh -o ConnectTimeout=5 -o BatchMode=yes")
     detach = {"creationflags": 0x00000008} if WINDOWS else {"start_new_session": True}  # DETACHED_PROCESS
-    return subprocess.Popen(["git", "-C", str(repo), "fetch", "-q", "--tags", "origin"], env=env,
+    return subprocess.Popen(["git", "-C", str(repo), "fetch", "-q", "--force", "--tags", "origin"], env=env,
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **detach)
 
 

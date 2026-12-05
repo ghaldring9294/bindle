@@ -33,6 +33,14 @@ You need Claude Code 2.1.74 or later, git, and Python 3.9 or later, on macOS, Li
 
 That's all; next, [get started](#getting-started). For installing from a clone, what the plugin adds and the update check, see [Installing](docs/reference.md#installing).
 
+**If an update fails** (for example after bindle's history on GitHub was rewritten), reinstall the plugin; your bindles aren't touched:
+```
+/plugin marketplace remove bindle
+/plugin marketplace add https://github.com/ghaldring9294/bindle.git
+/plugin install bindle@bindle --scope user
+```
+Installed from a clone? `bindle update` follows a rewritten history by itself when you have no commits of your own there. If it says the clone has commits the remote doesn't, and you don't need them: `git -C <clone> fetch`, then `git -C <clone> reset --hard @{upstream}`.
+
 ## Getting started
 
 Start Claude Code in any folder. With no bindles yet, the session's first lines offer `/bindle:onboard`, which walks you through setup: a **global** bindle for the rules and skills you want in every session (it calls it `craft`, the name these docs use in examples), your first rule, a demo of how a domain bindle keeps one context to its own folder, and a remote so it all travels between machines. If you already have bindles on another machine, it clones them instead. You don't type any `bindle` commands; Claude runs them.
