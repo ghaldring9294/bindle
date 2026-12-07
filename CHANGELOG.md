@@ -2,6 +2,12 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.41.6 (2026-12-07)
+
+Run `bindle upgrade` (the managed hook changed).
+
+- **The session start counts only notes sent from other domains.** It counted every `## ` heading in `notes/inbox.md`, so a domain that keeps its own working inbox there was told about notes that didn't exist, every session. Now only headings in the form promotion writes (`## <date> · from <bindle> · <name>`) count; notes already sent keep counting.
+
 ## 0.41.5 (2026-12-05)
 
 No upgrade needed. For contributors only.

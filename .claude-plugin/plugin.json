@@ -1,5 +1,5 @@
 {
   "name": "bindle",
-  "version": "0.41.5",
+  "version": "0.41.6",
   "description": "Git-portable, domain-scoped Claude Code context."
 }

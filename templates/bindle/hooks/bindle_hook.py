@@ -465,10 +465,19 @@ def has_notes(root):
         for f in notes.rglob("*"))
 
 
+def note_heading(date, source, slug):
+    """The heading promotion gives a note sent from another domain; written by promote, counted by inbox_notes."""
+    return f"## {date} · from {source} · {slug}"
+
+
+# Only promoted notes count: a domain may keep its own inbox in the same file, with its own ## headings.
+NOTE_HEADING_RE = re.compile(r"^## \d{4}-\d{2}-\d{2} · from \S+ · \S+")
+
+
 def inbox_notes(root):
     inbox = Path(root) / "notes" / "inbox.md"
     return sum(1 for l in inbox.read_text(encoding="utf-8", errors="ignore").splitlines()
-               if l.startswith("## ")) if inbox.is_file() else 0
+               if NOTE_HEADING_RE.match(l)) if inbox.is_file() else 0
 
 
 def session_start_text(root, project_dir):

@@ -314,7 +314,7 @@ def place(source, target, items, replace=False):
     for slug, kind, src, description in items:
         if kind == "note":
             body = src.read_text(encoding="utf-8").strip()
-            notes.append(f"\n## {datetime.date.today().isoformat()} · from {source['name']} · {slug}\n\n{body}\n")
+            notes.append(f"\n{hooks().note_heading(datetime.date.today().isoformat(), source['name'], slug)}\n\n{body}\n")
             continue
         out = dests[slug]
         out.parent.mkdir(parents=True, exist_ok=True)
