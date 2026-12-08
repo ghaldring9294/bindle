@@ -26,6 +26,19 @@ The session check warns inside folders you've attached a bindle to as writable; 
 
 ## Everyday use
 
+**Terms:**
+
+| Term | Meaning |
+|---|---|
+| **Bindle** | A git repo for one domain: its skills, commands, hooks, memory, notes and rules. Technically, a Claude Code plugin with a few extra folders. |
+| **Domain** | A boundary you want to keep: an employer, one client, your side projects. One bindle per domain. |
+| **Global bindle** | A bindle turned on in every session and folder (`bindle global`): your professional toolkit, general rules and skills with nothing from any one domain, that can largely replace `~/.claude/CLAUDE.md`. Name it what you like (these docs call it craft). |
+| **Explicit writes** | A bindle that takes material only through promotion, never automatic memories. Suits a global bindle: it stays general and lean. A domain bindle takes implicit writes, so it can be writable. |
+| **Attach** | Turn a bindle on for a folder. Every session started from that folder loads it. |
+| **Writable** | The one attached bindle that new memories are saved to. A folder has at most one. |
+| **Read-only** | Any other attached bindle. Its skills, rules and memories load, but sessions can't edit it. |
+| **Promotion** | The only way material moves between bindles: a general rewrite you approve, checked for domain names and secrets on the way out. |
+
 **What loads when you start Claude Code in a folder:**
 
 | From each attached bindle | Writable bindle | Read-only bindle |
@@ -280,7 +293,19 @@ Start with `bindle doctor <folder>`; it explains most problems and prints the fi
 
 ## Scenarios
 
-The [README](../README.md#scenarios) has the two most common (an employee, promoting a lesson); here are the rest, and promotion in full. Each uses made-up names; replace the paths with your own. Each gives what you'd ask Claude, then the commands it runs (see [Using the terminal](#using-the-terminal)).
+Each uses made-up names; replace the paths with your own, and each gives what you'd ask Claude, then the commands it runs (see [Using the terminal](#using-the-terminal)).
+
+**An employee.** Your employer's bindle lives in your work folder and is writable there; your global bindle (here, craft) is on read-only. In a session started from `~/acme`, ask:
+
+> "Make a bindle for ~/acme, and attach craft here too."
+
+Claude creates the bindle, suggests private terms (names that must never leave it) for you to pick from, and attaches both:
+```
+bindle new acme --at ~/acme/.bindle
+bindle terms acme                    # names to keep inside it; add the ones that apply to private-terms.txt
+bindle attach acme ~/acme --writable --repos
+bindle attach craft ~/acme           # craft = ~/bindles/craft
+```
 
 **Launching from a repo inside the domain folder.** Claude Code treats each git repo as its own starting point: a session started in `~/acme/web` reads `~/acme/web/.claude/settings.local.json`, not `~/acme`'s, and keeps its own memory folder. Either start Claude from `~/acme` (it sees every repo, and the bindle is on), or also attach the bindle to each repo you start from for narrow work:
 

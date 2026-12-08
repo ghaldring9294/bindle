@@ -2,6 +2,10 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.41.7 (2026-12-07)
+
+No upgrade needed. The README is shorter and leads with why bindle exists, in its author's words; the terms table and the employee scenario moved to the reference.
+
 ## 0.41.6 (2026-12-07)
 
 Run `bindle upgrade` (the managed hook changed).
