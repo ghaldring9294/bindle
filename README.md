@@ -37,6 +37,14 @@ You need Claude Code 2.1.74 or later, git, and Python 3.9 or later, on macOS, Li
 /plugin install bindle@bindle --scope user
 ```
 
+**If an update fails** (say, after bindle's history on GitHub was rewritten), reinstall; your bindles aren't touched:
+```
+/plugin marketplace remove bindle
+/plugin marketplace add https://github.com/ghaldring9294/bindle.git
+/plugin install bindle@bindle --scope user
+```
+Installed from a clone? `bindle update` follows a rewritten history by itself when you have no commits of your own there; if it refuses and you don't need them, run `git -C <clone> fetch`, then `git -C <clone> reset --hard @{upstream}`.
+
 ## Getting started
 
 Start Claude Code in any folder. With no bindles yet, it offers `/bindle:onboard`, which sets you up step by step: your global bindle (craft), a first rule, a quick demo of a domain bindle, and a remote so it all travels. On another machine, it clones what you already have.
@@ -78,6 +86,6 @@ Ask Claude to "move my setup into bindles". It follows [MIGRATION.md](MIGRATION.
 ## Links
 
 - [Reference](docs/reference.md): everyday use, CLI commands, configuration, safety, troubleshooting, scenarios
-- [Design](docs/design.md): why it works this way; [PLAN.md](PLAN.md): status and next steps
+- [Design](docs/design.md): why it works this way; [issues](https://github.com/ghaldring9294/bindle/issues): open work and next steps
 - [Contributing](AGENTS.md): layout, rules and how to run the tests
 - **License:** MIT. See [LICENSE](LICENSE).

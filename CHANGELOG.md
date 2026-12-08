@@ -2,9 +2,28 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
-## 0.41.4 (2026-12-02)
+## 0.41.7 (2026-12-07)
 
 No upgrade needed. The README is shorter and leads with why bindle exists, in its author's words; the terms table and the employee scenario moved to the reference.
+
+## 0.41.6 (2026-12-07)
+
+Run `bindle upgrade` (the managed hook changed).
+
+- **The session start counts only notes sent from other domains.** It counted every `## ` heading in `notes/inbox.md`, so a domain that keeps its own working inbox there was told about notes that didn't exist, every session. Now only headings in the form promotion writes (`## <date> · from <bindle> · <name>`) count; notes already sent keep counting.
+
+## 0.41.5 (2026-12-05)
+
+No upgrade needed. For contributors only.
+
+- **Open work moved to [GitHub issues](https://github.com/ghaldring9294/bindle/issues);** PLAN.md is retired. Its decisions moved to docs/design.md (cross-platform principle, remotes, the leak audit's allow list, messages between sessions, probe results under Claude Code constraints); release history is this file.
+
+## 0.41.4 (2026-12-05)
+
+No upgrade needed.
+
+- **`bindle update` follows a rewritten history.** When bindle's history on GitHub is rewritten, a clone that's clean and has nothing unpushed is reset to match instead of refusing to pull; a clone with commits of its own still refuses, as before. The release check fetches tags with `--force`, so retagged releases replace the old ones.
+- **The README says what to do if an update fails** (reinstall the plugin, or reset a clone).
 
 ## 0.41.3 (2026-12-01)
 
