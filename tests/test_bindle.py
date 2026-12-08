@@ -1466,6 +1466,7 @@ class PromotionTest(BindleTest):
             self.assertEqual(code, 0, out)
         inbox = (self.personal / "notes/inbox.md").read_text(encoding="utf-8")
         self.assertEqual(inbox.count("## "), 2)
+        self.assertEqual(bindle.core.hooks().inbox_notes(self.personal), 2)  # the session start counts what promote wrote
         self.assertIn("from acme · invoice", inbox)
         self.assertIn("Send the March invoice.", inbox)
         self.assertIn("Call back about the renewal.", inbox)
@@ -2349,6 +2350,18 @@ class MemoryHookTest(BindleTest):
         self.assertIn("Bindle personal is on and writable", out["hookSpecificOutput"]["additionalContext"])
         (b / "notes/inbox.md").write_text("# Inbox\n", encoding="utf-8")
         self.assertNotIn("sent from other domains", self.run_hook(b, f))
+
+    # A domain may keep its own working inbox (ideas, to-dos) in notes/inbox.md: its headings aren't notes from other
+    # domains, and a count that says they are cries wolf every session until nobody reads it.
+    def test_counts_only_notes_promotion_sent_not_the_domains_own_headings(self):
+        b, f = self.make_bindle("canon"), self.folder()
+        (b / "notes").mkdir(exist_ok=True)
+        own = "# Inbox\n\n## Triage rule\n\nx\n\n## To do\n\n## Ideas\n\n## From Claude\n\ny\n"
+        (b / "notes/inbox.md").write_text(own, encoding="utf-8")
+        self.run_cli("attach", b, f, "--writable")
+        self.assertNotIn("sent from other domains", self.run_hook(b, f))
+        (b / "notes/inbox.md").write_text(own + "\n## 2026-12-07 · from acme · invoice\n\nSend it.\n", encoding="utf-8")
+        self.assertIn("has 1 note(s) sent from other domains", self.run_hook(b, f))
 
     # Someone says "add this to my personal bindle too"; without a pointer to promotion, Claude may just write
     # into that bindle's folder, skipping the private-terms and secret checks.

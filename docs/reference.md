@@ -323,7 +323,7 @@ The original stays where it was. To send it to a second bindle, promote it again
 
 > "Remind me in globex to send the March invoice."
 
-It's promoted as a note (`--kind note`): checked against this domain's private terms like anything else, then added to the other bindle's `notes/inbox.md` with the date and where it came from. The next session there shows how many notes are waiting as it starts, and Claude brings them up. When the target isn't on this machine (a client whose bindle lives on another laptop), the approved draft waits in the source's outbox (`bindle outbox add`); on the machine where the target lives, ask "collect what acme has for globex" (`bindle collect`).
+It's promoted as a note (`--kind note`): checked against this domain's private terms like anything else, then added to the other bindle's `notes/inbox.md` with the date and where it came from. The next session there shows how many notes are waiting as it starts, and Claude brings them up. Only notes promotion added are counted (headings like `## 2026-12-07 · from acme · invoice`), so the domain's own notes in the same file aren't. When the target isn't on this machine (a client whose bindle lives on another laptop), the approved draft waits in the source's outbox (`bindle outbox add`); on the machine where the target lives, ask "collect what acme has for globex" (`bindle collect`).
 
 **Sharing your toolkit.** Keep finished, general skills in a bindle that only takes promoted material, and share its repo:
 
