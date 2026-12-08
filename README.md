@@ -81,7 +81,7 @@ No other domain's bindle loads at `~/acme`. That isn't a lock: Claude can still 
 
 ## Coming from one big CLAUDE.md
 
-Ask Claude to "move my setup into bindles". It follows [MIGRATION.md](MIGRATION.md): it takes stock of what you have, proposes where each piece belongs, and moves nothing until you approve. Nothing is deleted. The general part becomes your global bindle; each employer's or client's part becomes its own bindle. From then on, promote lessons that turn out to be general, and move habits that turn out to be one client's.
+Ask Claude to "move my setup into bindles". It follows [MIGRATION.md](MIGRATION.md): it takes stock of what you have, proposes where each piece belongs, and moves nothing until you approve. Nothing is deleted. The general part becomes your global bindle; each employer's or client's part becomes its own bindle. From then on, promote lessons that turn out to be general, and move habits that turn out to be one client's. To trim what doesn't earn its keep, now or any time, ask Claude to "audit my memories" (`/bindle:memory-audit`).
 
 ## Links
 

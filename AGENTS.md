@@ -18,6 +18,7 @@ A CLI that carries one person's Claude Code setup between machines while keeping
 - `commands/bindle.md`: the `/bindle` command, provided by the plugin. It's how Claude in **any** session understands bindle and handles requests like "attach craft here", so it must describe every tool and when to use it.
 - `commands/docs.md`: the `/bindle:docs` command; prints links to the README, design doc, migration guide and changelog.
 - `skills/promote/`: the promotion skill (`/bindle:promote`), provided by the plugin. Drafting is judgment; the `promote` tool (or `outbox_add` then `collect`, for a target on another machine) does every write and check.
+- `skills/memory-audit/`: the memory audit skill (`/bindle:memory-audit`), which `bindle doctor`'s size warnings point to. `skills/memory-audit/audit.py` measures a bindle's memories (standard library only, any OS); Claude judges each one and the person approves every change.
 - `skills/onboard/`: the onboarding skill (`/bindle:onboard`), offered by the session check when no bindles exist. Walks through creating or cloning a first bindle, making it global, and seeing it work.
 - `hooks/hooks.json`: the plugin's session-check hook (warns when a session starts inside a domain folder without its bindle, when bindle or a bindle needs updating, and when no bindles exist yet).
 - `docs/reference.md`: the full reference (everyday use, CLI commands, configuration, safety, troubleshooting).

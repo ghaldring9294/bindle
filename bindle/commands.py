@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import global_rules, machine
 from .promote import private_terms
-from .core import (BASE, WINDOWS, HOOK_OUTPUT_LIMIT, LAYOUT, MANAGED, NAME_RE, RULES_LIMIT, TEMPLATE, VERSION, BindleError, check_folder,
+from .core import (AUDIT_HINT, BASE, WINDOWS, HOOK_OUTPUT_LIMIT, LAYOUT, MANAGED, NAME_RE, RULES_LIMIT, TEMPLATE, VERSION, BindleError, check_folder,
                    claude, declared_bindles, directory_marketplaces, enclosing_repo_problems,
                    exclude_from_enclosing_repo, bindles_home, domains, quote, ref, set_domain, extra_code, what_loads, find_bindle, known_bindles, register, git, git_health, name_problems, hooks, is_writable, last_sync, user_settings_path, load_bindle,
                    lock_is_exact, lock_rules, missing_bindles, plugin_id, read_json, real, secret_hits, set_lock,
@@ -654,7 +654,7 @@ def cmd_doctor(args):
         index = b["memory"] / "MEMORY.md"
         if on and not writable_here and index.exists() and not hooks().imported_globally(b["root"], "memory/MEMORY.md") and len(index.read_text(encoding="utf-8", errors="ignore")) > HOOK_OUTPUT_LIMIT - 500:
             problems.append(f"{b['name']}: its MEMORY.md is too long to show in full where it's read-only (the hook shows "
-                            f"up to {HOOK_OUTPUT_LIMIT:,} characters); move project memories into projects/")
+                            f"up to {HOOK_OUTPUT_LIMIT:,} characters); move project memories into projects/, or {AUDIT_HINT}")
         layout = b["layout"] or 1
         if layout > LAYOUT:
             problems.append(f"{b['name']}: layout {layout} is newer than this bindle ({LAYOUT}); git pull bindle")

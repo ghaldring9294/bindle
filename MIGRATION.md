@@ -50,3 +50,7 @@ Present the table. Flag every `unsure`. Wait for approval.
 - The global bindle contains nothing domain-specific.
 
 Report results and anything you couldn't classify.
+
+## Step 5 (optional): Offer a memory audit
+
+Migration has just touched every memory, so it's a good moment to trim what doesn't earn its keep: offer `/bindle:memory-audit` on each new bindle (global one first, since it loads in every session). It measures, proposes keep, trim, merge or prune for each memory in a worksheet, and changes nothing until the person approves. Mention it also works any time later for cleanup ("audit my memories").
