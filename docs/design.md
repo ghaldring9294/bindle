@@ -18,6 +18,7 @@ Out of the box, Claude Code keeps memory per folder path on one machine, keeps s
 4. **One shape for every bindle.** There's no special personal type. Personal is just the bindle that's yours, the way a freelancer has one per client. A bindle's behaviour comes from two properties and from where it's attached, not from its kind.
 5. **The tool holds no hidden state.** The facts live in each bindle (`bindle.json`, its manifests), in each folder's settings, and in Claude Code's own plugin state. `bindle` reads them when it runs, and the tool's repo can be public without learning anything about your domains. The one index is `~/bindles/registry.json`, a plain file mapping the names of bindles that live elsewhere (domain bindles) to their paths, so any of them can be found by name from any folder, and recording which folders have a writable bindle (for the session check). It's the single source for where bindles are, `new` and `attach` keep it current, and it's only an index: lose it and attaching each bindle again rebuilds it.
 6. **Secure-first migration.** When moving an existing mixed setup, everything goes into the most restrictive domain first; general pieces are promoted out afterwards, one reviewed item at a time.
+7. **Every platform, or not done.** Everything bindle ships works on macOS, Windows and Linux. Unit tests run on all three in CI; what CI can't reach (Claude Code's own behaviour, such as how it resolves paths) gets a manual check on a real machine of each OS before it's called done ([#37](https://github.com/ghaldring9294/bindle/issues/37)), and an assumption in the contract test ([#35](https://github.com/ghaldring9294/bindle/issues/35)).
 
 ## The model
 
@@ -107,13 +108,15 @@ Promotion is the only way bindle moves material between bindles, and it has to c
 
 **When the target isn't on this machine,** the approved draft waits instead: `bindle outbox add` runs the same checks, stores it in the source's `outbox/` and records a SHA-256 of the approved content. The outbox syncs with the source, so on the machine where the target lives, `bindle collect` treats it as untrusted input: it refuses anything that isn't approved, has changed since approval (the hash), points outside its own folder, or contains links, runs the checks again, places it like `promote`, and removes it from the outbox. "Approved" in an item is only a claim (anything that can write files can write one), so collect prints each item's full content (`--dry-run` shows it and moves nothing, so the person can approve first), takes allowed private terms only from its own command line (never from the item), and refuses a description that isn't a single line. An outbox normally sits empty; anything in it is waiting to go somewhere.
 
-**Notes for another domain.** A reminder or todo for another domain, thought of while working in this one, is promoted as a `note`: the same checks, then appended to the target's `notes/inbox.md` with the date and the source's name, rather than placed in its memory. The target's next session start shows how many are waiting, as a visible message: hook text reaches only Claude, which can't speak before the person does. Notes cross the same way as everything else because they're the likeliest place for this domain's specifics to slip into another.
+**Notes for another domain.** A reminder or todo for another domain, thought of while working in this one, is promoted as a `note`: the same checks, then appended to the target's `notes/inbox.md` with the date and the source's name, rather than placed in its memory. The target's next session start shows how many are waiting (counting only headings in the form promotion writes, so a domain can keep its own working inbox in the same file), as a visible message: hook text reaches only Claude, which can't speak before the person does. Notes cross the same way as everything else because they're the likeliest place for this domain's specifics to slip into another.
 
 No session reads another domain's raw memories; only outboxes are read across bindles, and they hold only reviewed text. An `explicit`-writes bindle receives material only this way.
 
 The leak check is only as good as the term list. `bindle terms` suggests candidates from the domain folder (code finds the names its repos reveal; the person judges which are private), and `doctor` warns when the writable bindle has none. It's a warning, not a refusal, because a personal bindle may have nothing private.
 
-**Leak audit (decided 2026-11-28).** Nothing checks what a session writes into its own writable bindle: a session in one domain with another's code open relies on judgment not to save the other's names. A check at write time would fire on legitimate combined work, so the boundary stays a guardrail, and `bindle leaks` audits after the fact: code matches each bindle's private terms against every other bindle's files, and Claude judges the hits with the person. It prints only where (bindle, file, line, term), never the surrounding text, so the audit doesn't carry one domain's content into the session running it.
+**Leak audit (decided 2026-11-28).** Nothing checks what a session writes into its own writable bindle: a session in one domain with another's code open relies on judgment not to save the other's names. A check at write time would fire on legitimate combined work, so the boundary stays a guardrail, and `bindle leaks` audits after the fact: code matches each bindle's private terms against every other bindle's files, and Claude judges the hits with the person. It prints only where (bindle, file, line, term), never the surrounding text, so the audit doesn't carry one domain's content into the session running it. A hit is a prompt to look: reword it, move it, or leave a coincidence. There's no allow list yet; add one only if coincidences get noisy.
+
+**Messages between sessions (decided 2026-11-28).** Claude Code sessions can message each other, so a note can cross from one domain's session to another's with no check. The message goes through, without friction; the receiving session is the one to be careful, since a note's content belongs to the sender's domain, not the receiver's to save. Where that guidance lives is [#30](https://github.com/ghaldring9294/bindle/issues/30).
 
 ## Safety and its limits
 
@@ -129,6 +132,8 @@ The leak check is only as good as the term list. `bindle terms` suggests candida
 | Trust warnings | Code a read-only bindle runs beyond bindle's own hooks (extra hooks, servers by name, executables), and pulls that change such code; `attach` and `global` also list the skills, agents and commands a bindle brings, for information (decided 2026-11-27: turning one on should be a choice made knowing what it brings, with `--dry-run` to see it first) | Instructions in skills and rules, which are trusted like any plugin's |
 
 A read-only bindle is **visible, not sealed**: its rules and memory index are shown in sessions where it's attached. So attach a bindle only to folders whose domain may see it. That's why a personal bindle stays off at work, and a global toolkit holds only general material.
+
+**bindle never touches remotes.** Where a bindle lives (which host, whose account, public or private) decides who can read a domain's context, so it's the person's call alone. The cost is that a bindle with no remote quietly stays on one machine ([#28](https://github.com/ghaldring9294/bindle/issues/28)).
 
 ## Implementation decisions
 
@@ -158,6 +163,9 @@ These shape the design and are worth knowing if you change it:
 - **A local-scope plugin install is still recorded at machine level.** "Local" decides where it's enabled, so each machine runs `attach` once per folder.
 - **Imports in a project's `CLAUDE.md` from outside the launch folder wait for a one-time approval** and don't load headlessly. Imports in the user `CLAUDE.md` don't.
 - **Hook output reaches the main session only.** Subagents get the user `CLAUDE.md` and its imports, as loaded at session start, and the writable memory index.
+- **A repo's own instructions load when its files are touched** (probed 2026-12-01, Claude Code 2.1.334): its root and nested `CLAUDE.md` and path-scoped `.claude/rules/` files, in a session started inside the repo or in a folder above it, and in subagents. bindle doesn't load these itself.
+- **A PostToolUse hook on Read fires inside subagents too,** with `agent_id` and `agent_type` in its input, and its `additionalContext` reaches the model there: the one way found to give a subagent context after it starts.
+- **No project instructions load for a repo under the system temp folder** (`/private/tmp`), not even its root `CLAUDE.md`; the same repo under the home folder loads everything. Keep test bindles and repos out of it.
 
 ## Considered and rejected
 
