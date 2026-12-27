@@ -5,23 +5,37 @@ on there), its lock rules (it's read-only there) and `autoMemoryDirectory` (it's
 read and changed here and nowhere else, so a case fixed here is fixed for attach, detach and doctor alike.
 """
 import os
-import re
 from pathlib import Path, PureWindowsPath
 
-from .core import (BindleError, claude, declared_bindles, directory_marketplaces, is_writable, load_bindle,
-                   plugin_id, quote, read_json, real, ref, same_path, set_domain, set_lock, settings_path, write_json)
+from .core import (WINDOWS, BindleError, claude, declared_bindles, directory_marketplaces, is_writable, load_bindle,
+                   plugin_id, quote, read_json, real, ref, same_path, set_domain, set_lock, settings_path, windows_style, write_json)
 
 DEFAULT_MEMORY = "it uses Claude Code's default memory folder"
 
 
 # ---------- reading a folder's settings ----------
 
-def memory_target(settings):
+def _foreign(path):
+    """Whether a path is written for another operating system, so nothing here can say if it exists: a Windows
+    path read on macOS or Linux (a folder shared with WSL, or copied across), or the reverse."""
+    path = str(path)
+    return path.startswith("/") and not path.startswith("//") if WINDOWS else windows_style(path)
+
+
+def _resolve(memory_dir, folder):
+    """A memory setting as a real path. A relative one is relative to the folder it's set in, not to wherever
+    this command happens to run."""
+    path = Path(os.path.expanduser(str(memory_dir)))
+    return real(path if path.is_absolute() or folder is None else Path(folder) / path)
+
+
+def memory_target(settings, folder=None):
     """Where a folder's memories go, as (kind, value):
     "default"    nothing is set: Claude Code's own folder (value None)
     "bindle"     a bindle attached there (value: the bindle), which is what makes it the writable one
     "elsewhere"  a folder that exists but is no attached bindle's (value: the path as written)
-    "gone"       a folder that doesn't exist, such as a bindle that moved or a path from another OS (value: the path)
+    "gone"       a folder that doesn't exist, such as a bindle that was deleted or moved (value: the path)
+    "foreign"    a path written for another operating system, which can't be checked from here (value: the path)
     """
     memory_dir = settings.get("autoMemoryDirectory")
     if not memory_dir:
@@ -29,20 +43,18 @@ def memory_target(settings):
     for b in declared_bindles(settings):
         if is_writable(settings, b):
             return "bindle", b
-    return ("elsewhere" if real(memory_dir).is_dir() else "gone"), memory_dir
-
-
-def _windows_style(path):
-    return bool(re.match(r"^[A-Za-z]:[\\/]", str(path)))
+    if _foreign(memory_dir):
+        return "foreign", memory_dir
+    return ("elsewhere" if _resolve(memory_dir, folder).is_dir() else "gone"), memory_dir
 
 
 def _parent(path):
     """A path's parent, for a path that may be written in another OS's form."""
-    return str(PureWindowsPath(str(path)).parent if _windows_style(path) else Path(str(path)).parent)
+    return str(PureWindowsPath(str(path)).parent if windows_style(path) else Path(str(path)).parent)
 
 
 def _name(path):
-    return (PureWindowsPath(str(path)) if _windows_style(path) else Path(str(path))).name
+    return (PureWindowsPath(str(path)) if windows_style(path) else Path(str(path))).name
 
 
 def is_memory_of(memory_dir, root):
@@ -52,21 +64,26 @@ def is_memory_of(memory_dir, root):
 
 def looks_like_path(text):
     text = str(text)
-    return (os.sep in text or text.startswith(("~", ".")) or _windows_style(text)
+    return (os.sep in text or text.startswith(("~", ".")) or windows_style(text)
             or (Path(os.path.expanduser(text)) / "bindle.json").exists())
 
 
-def _attachment(settings, market, path, bindle, memory_only=False):
+def _attachment(settings, market, path, bindle, memory_only=False, stale=False):
     """One bindle's traces in a folder's settings. `bindle` is None when nothing is at `path` any more;
-    `memory_only` when all that's left is the memory folder setting."""
+    `memory_only` when all that's left is the memory folder setting; `stale` when the bindle at `path` was
+    renamed in place, so the marketplace declared for it is no longer its own."""
     plugins = [k for k in settings.get("enabledPlugins", {}) if market and k.endswith(f"@{market}")]
-    return {"market": market, "path": str(path), "bindle": bindle, "plugins": plugins, "memory_only": memory_only}
+    return {"market": market, "path": str(path), "bindle": bindle, "plugins": plugins,
+            "memory_only": memory_only, "stale": stale}
 
 
-def find_attachment(settings, wanted):
+def find_attachment(settings, wanted, folder=None):
     """What `wanted` (a name, a marketplace name or a path) refers to in a folder's settings, or None.
     That's a bindle attached there, one whose folder is gone (it moved, was deleted, or its path was written on
-    another OS), or a memory folder left set with nothing else."""
+    another OS), one renamed in place, or a memory folder left set with nothing else.
+
+    A memory folder that still exists is the person's own setting, so only its exact path names it; a leftover
+    one that's gone also answers to its bindle's old path or folder name."""
     wanted = str(wanted)
     live = declared_bindles(settings)
     for b in live:
@@ -74,14 +91,22 @@ def find_attachment(settings, wanted):
             return _attachment(settings, b["market"], b["root"], b)
 
     memory_dir = settings.get("autoMemoryDirectory")
-    kind, _ = memory_target(settings)
-    on_disk = Path(os.path.expanduser(wanted))
-    if looks_like_path(wanted) and on_disk.exists():
-        if kind == "elsewhere" and real(wanted) == real(memory_dir):
+    kind, _ = memory_target(settings, folder)
+    leftover = kind in ("gone", "foreign")
+    if looks_like_path(wanted) and Path(os.path.expanduser(wanted)).exists():
+        if kind == "elsewhere" and real(wanted) == _resolve(memory_dir, folder):
             return _attachment(settings, None, _parent(memory_dir), None, memory_only=True)
-        b = load_bindle(wanted)  # says so when the path isn't a bindle
+        try:
+            b = load_bindle(wanted)  # says so when the path isn't a bindle
+        except BindleError:
+            if leftover and same_path(wanted, _parent(memory_dir)):  # the folder is still there; the bindle isn't
+                return _attachment(settings, None, _parent(memory_dir), None, memory_only=True)
+            raise
         if str(b["root"]) in {str(d["root"]) for d in live}:
             return _attachment(settings, b["market"], b["root"], b)
+        for market, path in directory_marketplaces(settings):  # declared under the name it had before a rename
+            if Path(path).exists() and real(path) == b["root"]:
+                return _attachment(settings, market, b["root"], b, stale=True)
         if is_writable(settings, b):  # its plugin was removed some other way; the memory setting stayed
             return _attachment(settings, None, b["root"], b, memory_only=True)
         return None
@@ -90,9 +115,9 @@ def find_attachment(settings, wanted):
         if not Path(path).exists() and (wanted in (market, market.removeprefix("bindle-")) or same_path(wanted, path)):
             return _attachment(settings, market, path, None)
 
-    if kind in ("gone", "elsewhere"):
+    if leftover:
         root = _parent(memory_dir)
-        if same_path(wanted, memory_dir) or same_path(wanted, root) or wanted == _name(root):
+        if same_path(wanted, memory_dir) or same_path(wanted, root) or (kind == "gone" and wanted == _name(root)):
             return _attachment(settings, None, root, None, memory_only=True)
     return None
 
@@ -111,14 +136,20 @@ def owns_memory(settings, attachment):
 
 def check_attach(b, folder, writable):
     """Refuse an attach that can't go through, before anything changes. A folder has one writable bindle; a
-    memory folder that no longer exists isn't one, so it doesn't block (attach replaces it and says so)."""
+    memory folder that no longer exists isn't one, so it doesn't block (attach replaces it and says so). One
+    written for another operating system may be live there, so it does block."""
     settings = read_json(settings_path(folder))  # also fails on unreadable settings
     if not writable:
         return
-    kind, value = memory_target(settings)
+    kind, value = memory_target(settings, folder)
+    if kind == "foreign":
+        raise BindleError(
+            f"{folder} is set to write memories to {value}, a path from another operating system, which can't be "
+            f"checked from here. If this folder is also used from there, that setting is live: leave it, and attach "
+            f"{b['name']} without --writable. To replace it, run `bindle detach {quote(value)} {quote(str(folder))}` first.")
     if kind == "bindle" and value["root"] != b["root"]:
         current, undo = value["memory"], f"bindle detach {ref(value)} {quote(str(folder))}"
-    elif kind == "elsewhere" and real(value) != real(b["memory"]):
+    elif kind == "elsewhere" and _resolve(value, folder) != real(b["memory"]):
         current, undo = value, f"bindle detach {quote(value)} {quote(str(folder))}"
     else:
         return
@@ -142,7 +173,7 @@ def attach(b, folder, writable):
 
     settings = read_json(sp)  # claude rewrote it
     if writable:
-        kind, old = memory_target(settings)
+        kind, old = memory_target(settings, folder)
         if kind == "gone":
             print(f"note: {folder} was set to write memories to {old}, which doesn't exist; they now go to {b['name']}")
         settings["autoMemoryDirectory"] = str(b["memory"])
@@ -163,7 +194,7 @@ def detach(folder, attachment):
     memory folder setting and domain record when it was the writable one, and its lock."""
     sp = settings_path(folder)
     market, b, path = attachment["market"], attachment["bindle"], attachment["path"]
-    gone = b is None
+    gone = b is None or attachment["stale"]  # either way the declaration points at nothing that is this bindle
     enabled = read_json(sp).get("enabledPlugins", {})
     for pid in attachment["plugins"]:
         if gone:  # Claude Code may refuse to uninstall from a marketplace whose folder is gone; the entry goes below
@@ -191,6 +222,8 @@ def detach(folder, attachment):
 
     if attachment["memory_only"]:
         print(f"{folder} no longer writes memories to {memory_dir}; {DEFAULT_MEMORY}.")
+    elif attachment["stale"]:
+        print(f"Removed {market} (the bindle at {path} is now named {b['name']}) from {folder}.")
     elif gone:
         print(f"Removed {market} (nothing was left at {path}) from {folder}.")
     else:

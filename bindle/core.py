@@ -418,9 +418,14 @@ def same_path(a, b):
     """Whether two path strings name the same place. Settings written on Windows hold backslash paths, which
     Path can't split on macOS or Linux (a folder copied across, WSL), so those compare as Windows paths."""
     a, b = str(a), str(b)
-    if re.match(r"^[A-Za-z]:[\\/]", a) and re.match(r"^[A-Za-z]:[\\/]", b):
+    if windows_style(a) and windows_style(b):
         return PureWindowsPath(a) == PureWindowsPath(b)
     return Path(a) == Path(b)
+
+
+def windows_style(path):
+    """Whether a path is written the Windows way: a drive (C:\\x, C:/x) or a network share (\\\\server\\share)."""
+    return bool(re.match(r"^([A-Za-z]:[\\/]|\\\\)", str(path)))
 
 
 def is_writable(settings, b):

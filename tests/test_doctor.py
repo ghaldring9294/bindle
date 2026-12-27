@@ -64,6 +64,17 @@ class DoctorTest(BindleTest):
         self.assertIn("doesn't exist", out)
         self.assertNotIn("No bindles attached", out)
 
+    # With the writable bindle's memory folder deleted, memories have nowhere to go and nothing else says so.
+    def test_flags_a_writable_bindle_whose_memory_folder_is_missing(self):
+        b, f = self.make_bindle("acme"), self.folder()
+        self.run_cli("attach", b, f, "--writable")
+        for p in (b / "memory").iterdir():
+            p.unlink()
+        (b / "memory").rmdir()
+        code, out = self.run_cli("doctor", f)
+        self.assertEqual(code, 1, out)
+        self.assertIn("which doesn't exist", out)
+
     # A problem with no command beside it leaves the person to work out the settings file themselves.
     def test_a_memory_folder_that_is_gone_comes_with_both_ways_out(self):
         f = self.folder()

@@ -537,6 +537,82 @@ class DetachTest(BindleTest):
         core.write_json(path, {"mine": 2})
         self.assertEqual(core.read_json(path), {"mine": 2})
 
+    def own_memory(self, f, path):
+        (f / ".claude").mkdir(exist_ok=True)
+        (f / ".claude" / "settings.local.json").write_text(json.dumps({"autoMemoryDirectory": str(path)}), encoding="utf-8")
+
+    # A memory folder that exists is the person's own setting. Matching it by its parent's bare name let
+    # `detach notes` (or a --repos detach of a bindle that shares the name) wipe a setting nobody named.
+    def test_a_live_memory_folder_is_cleared_only_by_its_exact_path(self):
+        f = self.folder()
+        own = self.tmp / "notes" / "memory"
+        own.mkdir(parents=True)
+        self.own_memory(f, own)
+        for wanted in ("notes", own.parent):
+            self.run_cli("detach", wanted, f)
+            self.assertEqual(self.settings(f)["autoMemoryDirectory"], str(own), wanted)
+        self.assertEqual(self.run_cli("detach", own, f)[0], 0)
+        self.assertNotIn("autoMemoryDirectory", self.settings(f))
+
+    def test_detach_repos_leaves_a_repos_own_live_memory_folder_alone(self):
+        b, d = self.make_bindle("acme"), self.folder("work")
+        (d / "web").mkdir()
+        subprocess.run(["git", "init", "-q", str(d / "web")], check=True)
+        own = self.tmp / "elsewhere" / "acme" / "memory"  # shares the bindle's name, and is not it
+        own.mkdir(parents=True)
+        self.own_memory(d / "web", own)
+        self.run_cli("attach", b, d, "--writable")
+        self.assertEqual(self.run_cli("detach", "acme", d, "--repos")[0], 0)
+        self.assertEqual(self.settings(d / "web")["autoMemoryDirectory"], str(own))
+
+    # A relative setting is relative to its folder. Read against wherever the command ran, it looked gone,
+    # and a writable attach replaced a setting that was live.
+    def test_a_relative_memory_folder_is_read_against_its_own_folder(self):
+        acme, f = self.make_bindle("acme"), self.folder()
+        (f / "mem").mkdir()
+        self.own_memory(f, "mem")
+        code, out = self.run_cli("attach", acme, f, "--writable")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.settings(f)["autoMemoryDirectory"], "mem")
+
+    # A folder shared between Windows and WSL holds the other side's path. It is live there, so replacing it
+    # because it "doesn't exist" here would break that side without a word.
+    def test_a_memory_path_from_another_os_blocks_until_it_is_detached(self):
+        acme, f = self.make_bindle("acme"), self.folder()
+        foreign = "/home/someone/bindles/acme/memory" if os.name == "nt" else "C:\\Users\\someone\\bindles\\acme\\memory"
+        self.own_memory(f, foreign)
+        code, out = self.run_cli("attach", acme, f, "--writable")
+        self.assertEqual(code, 1, out)
+        self.assertIn("another operating system", out)
+        self.assertIn("bindle detach", out)
+        self.assertEqual(self.settings(f)["autoMemoryDirectory"], foreign)
+        self.assertEqual(self.run_cli("detach", foreign, f)[0], 0)
+        self.assertEqual(self.run_cli("attach", acme, f, "--writable")[0], 0)
+
+    # Renamed without detaching first, a bindle is declared under its old name. Detach by path cleared the
+    # memory setting, left the old plugin on and reported success.
+    def test_detaching_a_bindle_renamed_in_place_removes_its_old_plugin_too(self):
+        b, f = self.make_bindle("acme"), self.folder()
+        self.run_cli("attach", b, f, "--writable")
+        for rel in ("bindle.json", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"):
+            (b / rel).write_text((b / rel).read_text(encoding="utf-8").replace("acme", "globex"), encoding="utf-8")
+        code, out = self.run_cli("detach", b, f)
+        self.assertEqual(code, 0, out)
+        s = self.settings(f)
+        self.assertNotIn("autoMemoryDirectory", s)
+        self.assertNotIn("bindle-acme", s.get("extraKnownMarketplaces", {}))
+        self.assertFalse(s.get("enabledPlugins", {}).get("acme@bindle-acme"))
+
+    # The bindle's folder outlived the bindle (its files were deleted): its path must still clear what it left.
+    def test_detach_by_the_old_path_works_when_the_folder_is_still_there_but_no_bindle_is(self):
+        f = self.folder()
+        was = self.tmp / "was-a-bindle"
+        was.mkdir()
+        self.own_memory(f, was / "memory")
+        code, out = self.run_cli("detach", was, f)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("autoMemoryDirectory", self.settings(f))
+
     # After a bindle's plugin and marketplace are gone, only the memory setting is left. Detach said "not
     # attached" and attach said "already writes memories": no command could clear it.
     def test_detach_clears_a_memory_setting_left_with_nothing_else(self):

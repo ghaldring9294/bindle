@@ -113,7 +113,7 @@ TOOLS = [
         "description": (
             "Show or set this machine's name. bindle writes it, with the detected model, architecture and OS, "
             "into its block in the user CLAUDE.md, so every session and subagent knows which machine it's on "
-            "and can tell whether a synced memory applies. Without name, shows the current one and a suggestion."
+            "and can tell whether a synced memory applies. Without name, shows the current one, or a suggestion when the hostname gives one."
         ),
         "inputSchema": {
             "type": "object",
@@ -159,14 +159,14 @@ TOOLS = [
         "name": "update",
         "description": (
             "Update everything: bindle itself and its plugin, every bindle's managed files (pushing "
-            "each upgrade to its remote), each global bindle's user-scope plugin, and the machine "
+            "each upgrade, with any commits not yet pushed there, for bindles that sync), each global bindle's user-scope plugin, and the machine "
             "line. Offer it when a session starts with a bindle update notice. Restart Claude Code "
             "afterwards."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "push": {"type": "boolean", "description": "Push each upgraded bindle to its remote (the default), so other machines get the upgrade", "default": True}
+                "push": {"type": "boolean", "description": "Leave unset: upgraded bindles with sync on are pushed, so other machines get the upgrade, and those with sync off are left for the person. true pushes those too; false pushes none."}
             }
         }
     },
@@ -363,7 +363,7 @@ def build_args(name, a):
     if name == "sync":
         return SimpleNamespace(folder=a.get("folder"), all=a.get("all", False))
     if name == "update":
-        return SimpleNamespace(push=a.get("push", True), after_pull=False)
+        return SimpleNamespace(push=a.get("push"), after_pull=False)
     if name == "upgrade":
         return SimpleNamespace(bindle=a.get("bindle"), all=a.get("all", False),
                                dry_run=a.get("dry_run", False))

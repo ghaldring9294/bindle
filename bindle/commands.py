@@ -140,7 +140,7 @@ def session_warning(start):
     """The warning for a session started in `start`, or None: only when it's inside a folder recorded as a
     domain (attached writable) and the folder Claude Code reads settings from has no writable bindle."""
     root = settings_root(start)
-    if memory_target(read_json(settings_path(root)))[0] in ("bindle", "elsewhere"):
+    if memory_target(read_json(settings_path(root)), root)[0] in ("bindle", "elsewhere", "foreign"):
         return None
     inside = [(real(f), name) for f, name in domains().items() if real(f) == root or real(f) in root.parents]
     if not inside:
@@ -233,8 +233,9 @@ def refresh_tags(repo, max_age=86400):
 
 
 UPDATE_OFFER = ("Offer to update now. On a yes, call the bindle `update` tool (in a terminal: `bindle update`): it "
-                "updates bindle's plugin, upgrades every bindle on this machine and pushes those upgrades, so other "
-                "machines get them. Then ask the person to restart Claude Code.")
+                "updates bindle's plugin, upgrades every bindle on this machine and, for those that sync, pushes the "
+                "upgrade (with any commits there not yet pushed), so other machines get it. Then ask the person to "
+                "restart Claude Code.")
 
 
 def update_notes():
@@ -452,7 +453,7 @@ def cmd_detach(args):
     folder, *repos = targets(args)
     detached = 0
     for target in (*repos, folder):
-        attachment = find_attachment(read_json(settings_path(target)), args.bindle)
+        attachment = find_attachment(read_json(settings_path(target)), args.bindle, target)
         if attachment:
             detach(target, attachment)
             detached += 1
@@ -509,12 +510,13 @@ def sync_all():
 def unattached_repos(folder, b):
     """Repos inside a domain folder whose sessions would save memories to Claude Code's default folder,
     since a session started in a repo reads only that repo's settings."""
-    memory = {r: memory_target(read_json(settings_path(r))) for r in repos_in(folder)}
+    memory = {r: memory_target(read_json(settings_path(r)), r) for r in repos_in(folder)}
     repos = [r for r, (kind, _) in memory.items() if kind in ("default", "gone")]
     if not repos:
         return []
     others = [r for r, (kind, value) in memory.items()
-              if (kind == "bindle" and value["root"] != b["root"]) or (kind == "elsewhere" and real(value) != real(b["memory"]))]
+              if (kind == "bindle" and value["root"] != b["root"]) or kind == "foreign"
+              or (kind == "elsewhere" and real(value) != real(b["memory"]))]
     # --repos refuses when any repo writes to another bindle, so name each repo instead.
     fixes = ([f"bindle attach {ref(b)} {quote(str(r))} --writable" for r in repos] if others
              else [f"bindle attach {ref(b)} {quote(str(folder))} --writable --repos"])
@@ -545,11 +547,18 @@ def cmd_doctor(args):
         print(f"  {market}: {state}, but nothing is at {path}")
         problems.append(f"{market}: no bindle at {path}. If it moved, attach it from its new path; "
                         f"to remove it, run `bindle detach {quote(market)} {quote(str(folder))}`.")
-    if memory_target(settings)[0] == "gone":
-        problem = f"memories are set to go to {memory_dir}, which doesn't exist"
+    kind, target = memory_target(settings, folder)
+    if kind == "bindle" and not target["memory"].is_dir():
+        problems.append(f"memories are set to go to {memory_dir}, which doesn't exist; "
+                        f"run `bindle attach {ref(target)} {quote(str(folder))} --writable` again to make it")
+    elif kind in ("gone", "foreign"):
+        problem = (f"memories are set to go to {memory_dir}, which doesn't exist" if kind == "gone" else
+                   f"memories are set to go to {memory_dir}, a path from another operating system, so sessions here can't save there")
         if not any(is_memory_of(memory_dir, path) for _, path in missing):  # else the detach above clears it too
+            undo = f"`bindle detach {quote(memory_dir)} {quote(str(folder))}`"
             problem += (f": attach a bindle as the writable one (`bindle attach <bindle> {quote(str(folder))} --writable`), "
-                        f"or go back to Claude Code's default folder with `bindle detach {quote(memory_dir)} {quote(str(folder))}`")
+                        f"or go back to Claude Code's default folder with {undo}" if kind == "gone" else
+                        f": if this folder isn't used from there any more, clear it with {undo}")
         problems.append(problem)
     deny = settings.get("permissions", {}).get("deny", [])
 

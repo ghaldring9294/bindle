@@ -66,8 +66,11 @@ def detect():
 
 
 # Hostnames a computer ships with or an installer makes up: they don't tell one of a person's machines from another.
+# Windows' own are DESKTOP-/LAPTOP- plus seven or eight letters and digits and WIN- plus eleven; a name a person
+# picked (desktop-office, laptop-david) has no digit in that part or isn't that long, and is kept.
 FACTORY_HOST = re.compile(
-    r"(desktop|laptop|win|pc|ip)-[a-z0-9-]{5,}"  # Windows' DESKTOP-4F2K9QX, a cloud host's ip-10-0-0-1
+    r"(desktop|laptop)-(?=[a-z0-9]*[0-9])[a-z0-9]{7,8}|win-(?=[a-z0-9]*[0-9])[a-z0-9]{11}"
+    r"|ip(-[0-9]{1,3}){4}"  # a cloud host's ip-10-0-0-1
     r"|localhost|computer|pc|home|user|admin|ubuntu|debian|fedora|arch|raspberrypi"
     r"|acer|alienware|asus|dell|gigabyte|hp|huawei|lenovo|lg|microsoft|msi|razer|samsung|sony|surface|thinkpad|toshiba")
 
@@ -77,18 +80,13 @@ def _slug(text):
 
 
 def suggest_name():
-    """A short default for the person to accept or replace, or None when there's nothing worth offering.
-    From the hostname ("Alexs-MacBook-Pro.local" -> "macbook-pro"); a factory hostname ("MSI", "DESKTOP-4F2K9QX")
-    names the maker, not the machine, so then from the detected model ("GS76 Stealth 11UE" -> "gs76-stealth-11ue")."""
+    """A short default from the hostname ("Alexs-MacBook-Pro.local" -> "macbook-pro") for the person to accept or
+    replace, or None for a factory hostname ("MSI", "DESKTOP-4F2K9QX"), which names the maker, not the machine.
+    Nothing else is tried: what firmware reports as the model is as often a placeholder ("System Product Name",
+    "To Be Filled By O.E.M.") or a virtual machine's name as a real one, and a wrong suggestion gets accepted."""
     slug = _slug(socket.gethostname().split(".")[0])
-    slug = re.sub(r"^[a-z]+s-(?=.)", "", slug)  # "alexs-macbook-pro": drop the owner's name
-    if slug and not FACTORY_HOST.fullmatch(slug):
-        return slug
-    if platform.system() != "Darwin":  # a Mac's model is an identifier (MacBookPro18,3), not a name
-        model = _slug(_model(platform.system()))
-        if model and not FACTORY_HOST.fullmatch(model):
-            return model
-    return None
+    slug = re.sub(r"^[a-z]+s-(?=[a-z0-9]+-)", "", slug)  # "alexs-macbook-pro": drop the owner's name, not "thomas-laptop"'s
+    return slug if slug and not FACTORY_HOST.fullmatch(slug) else None
 
 
 def set_command():
@@ -122,7 +120,7 @@ def line():
 
 def _offer():
     suggestion = suggest_name()
-    return f", suggesting `{suggestion}`" if suggestion else " (such as work-laptop or home-desktop; its hostname is a factory default)"
+    return f", suggesting `{suggestion}`" if suggestion else " (such as work-laptop or home-desktop)"
 
 
 def ask_once():

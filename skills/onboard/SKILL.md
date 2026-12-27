@@ -20,7 +20,7 @@ Ask first: "Do you already have bindles on another machine, or is this a fresh s
   git clone <url> <destination>
   ```
   Then attach it by kind:
-  - **This machine:** call `machine` with no name for a suggestion, ask them for a short name, and call `machine` with it, so sessions know which machine they're on.
+  - **This machine:** call `machine` with no name (it gives a suggestion when the hostname offers one), ask them for a short name, and call `machine` with it, so sessions know which machine they're on.
   - **Toolkit:** call `global` so its rules load everywhere, and `attach` it read-only to the folders they work in. Read its `bindle.json` first: one with `"writes": "explicit"` only takes promoted material and can't be writable anywhere.
   - **Domain:** `attach` it writable to the domain folder with repos=true, since a session started in a repo inside the folder reads only that repo's settings.
 
@@ -37,7 +37,7 @@ Explain what this bindle is in terms of what it does for them, not the mechanics
 1. Ask what to call it: a select with **craft** first (a common name for it), and Other for their own. The name is the prefix of its skills (`/<name>:…`), so suggest something short without "bindle" in it. Below, `<toolkit>` means the name they chose.
 2. Call the `new` tool: name=`<toolkit>`, at=`~/bindles/<toolkit>`, sync=false (no remote yet).
 3. Call `global` with bindle=`<toolkit>` — this imports its `rules.md` and memory index into the user `CLAUDE.md` and installs its plugin at user scope, so its rules, agents and skills load everywhere.
-4. Name this machine: call `machine` with no name to get a suggestion, ask them for a short name (a select with the suggestion first), then call `machine` with it. Say why in one line: memories reach every machine, and the name lets Claude tell whether one applies here.
+4. Name this machine: call `machine` with no name, ask them for a short name (a select with its suggestion first when it gives one; otherwise a plain question with examples such as work-laptop), then call `machine` with it. Say why in one line: memories reach every machine, and the name lets Claude tell whether one applies here.
 
 Tell them: "Created your <toolkit> bindle and set it global. Let's put something in it so you can see it working."
 

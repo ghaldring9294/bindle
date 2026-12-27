@@ -320,15 +320,25 @@ class MachineTest(BindleTest):
         self.assertTrue(len(parts) >= 2, parts)
 
     # A computer still called MSI or DESKTOP-4F2K9QX was offered that as its name: the maker, not the machine.
+    # A name the person chose (desktop-office, thomas-laptop) must come through untouched.
     def test_a_factory_hostname_is_never_the_suggested_name(self):
         m = bindle.machine
-        for host, model, want in (("Alexs-MacBook-Pro.local", "", "macbook-pro"), ("work-laptop", "", "work-laptop"),
-                                  ("MSI", "GS76 Stealth 11UE", "gs76-stealth-11ue"), ("DESKTOP-4F2K9QX", "", None),
-                                  ("msi", "", None), ("localhost", "To Be Filled By O.E.M.", "to-be-filled-by-o-e-m")):
-            with mock.patch.object(m.socket, "gethostname", return_value=host), \
-                    mock.patch.object(m.platform, "system", return_value="Linux"), \
-                    mock.patch.object(m, "_model", return_value=model):
+        for host, want in (("Alexs-MacBook-Pro.local", "macbook-pro"), ("work-laptop", "work-laptop"),
+                           ("desktop-office", "desktop-office"), ("laptop-david", "laptop-david"),
+                           ("thomas-laptop", "thomas-laptop"), ("pc-gaming", "pc-gaming"),
+                           ("MSI", None), ("DESKTOP-4F2K9QX", None), ("LAPTOP-A1B2C3D4", None),
+                           ("WIN-ABCDEFGH1JK", None), ("ip-10-0-0-1", None), ("localhost", None), ("ubuntu", None)):
+            with mock.patch.object(m.socket, "gethostname", return_value=host):
                 self.assertEqual(m.suggest_name(), want, host)
+
+    # What firmware calls the model is as often a placeholder or a virtual machine's name; offered as a
+    # suggestion, "system-product-name" gets accepted.
+    def test_the_suggestion_never_comes_from_the_firmware_model(self):
+        m = bindle.machine
+        for model in ("System Product Name", "To Be Filled By O.E.M.", "VirtualBox", "t3.micro"):
+            with mock.patch.object(m.socket, "gethostname", return_value="DESKTOP-4F2K9QX"), \
+                    mock.patch.object(m, "_model", return_value=model):
+                self.assertIsNone(m.suggest_name(), model)
 
     # With nothing worth suggesting, the commands must still be ones a person can fill in, not `bindle machine None`.
     def test_with_no_suggestion_the_command_shows_a_placeholder(self):
@@ -338,7 +348,9 @@ class MachineTest(BindleTest):
             self.assertEqual(code, 0, out)
             self.assertIn("bindle machine <name>", out)
             self.assertNotIn("None", out)
-            self.assertNotIn("None", m.ask_once() or "")
+            ask = m.ask_once()
+            self.assertIn("no name yet", ask)  # asked: this machine has no name in the test's registry
+            self.assertNotIn("None", ask)
 
     # A named machine with no global bindle still needs the line; the person's own text stays as it was.
     def test_naming_writes_the_line_without_any_global_bindle(self):
