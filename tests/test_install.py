@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import (  # noqa: E402
-    bindle, BindleTest, git_bash, json, os, subprocess, unittest,
+    bindle, BindleTest, git_bash, json, os, subprocess, time, unittest,
 )
 
 
@@ -173,9 +173,20 @@ class ReleaseCheckTest(BindleTest):
         self.assertIsNone(commands.listed_release())
         asked = commands.refresh_release_list()
         self.assertEqual(asked.wait(timeout=30), 0)
+        listed = commands.release_list()
+        age = lambda path, seconds: os.utime(path, (time.time() - seconds, time.time() - seconds))
+        age(listed.with_suffix(".new"), 10)  # an answer is taken once it has had time to be complete
         self.assertEqual(commands.listed_release(), "99.0.0")
         self.assertIsNone(commands.refresh_release_list())  # asked today: not again
         self.assertNotIn("v99.0.0", bindle.git(clone, "tag", "--list"))
+        # Offline the next day: the failed run must not empty the list, or the release it named goes unmentioned
+        # and nothing asks again until tomorrow.
+        age(listed, 2 * 86400)
+        bindle.git(clone, "remote", "set-url", "origin", str(self.tmp / "unreachable"))
+        self.assertNotEqual(commands.refresh_release_list().wait(timeout=30), 0)
+        age(listed.with_suffix(".new"), 10)
+        self.assertEqual(commands.listed_release(), "99.0.0")
+        self.assertIsNotNone(commands.refresh_release_list())  # and it asks again next time
 
 
 class UpdateTest(InstallCase):
@@ -226,6 +237,48 @@ class UpdateTest(InstallCase):
         commit("unreleased again\n")
         self.assertTrue(upgrade.pull_bindle(clone))
         self.assertEqual((clone / "f.txt").read_text(encoding="utf-8"), "next release\n")
+
+    # The notice and update must agree on what a release is: a tag that isn't on the branch update follows would be
+    # announced at every session start and never installed.
+    def test_the_release_notice_counts_only_tags_update_would_move_to(self):
+        from bindle import commands
+        origin, clone = self.clone_pair()
+        g = lambda *a: subprocess.run(["git", "-C", str(origin), *a], check=True, capture_output=True)
+        g("checkout", "-q", "-b", "side"); g("commit", "-q", "--allow-empty", "-m", "side"); g("tag", "v99.0.0")
+        subprocess.run(["git", "-C", str(clone), "fetch", "-q", "--tags"], check=True)
+        self.assertIsNone(commands.newer_release(clone))
+        g("checkout", "-q", "-"); g("commit", "-q", "--allow-empty", "-m", "next"); g("tag", "v98.0.0")
+        subprocess.run(["git", "-C", str(clone), "fetch", "-q", "--tags"], check=True)
+        self.assertEqual(commands.newer_release(clone), "98.0.0")
+
+    # Now that update moves to a tag, someone will check a tag out by hand; "couldn't fetch (see above)" with
+    # nothing above told them nothing.
+    def test_pull_says_why_when_the_clone_follows_no_remote_branch(self):
+        from bindle import upgrade
+        origin, clone = self.clone_pair()
+        subprocess.run(["git", "-C", str(clone), "checkout", "-q", "--detach"], check=True)
+        with self.assertRaises(bindle.core.BindleError) as e:
+            upgrade.pull_bindle(clone)
+        self.assertIn("isn't on a branch that follows a remote", str(e.exception))
+
+    # update --push sends every unpushed commit in the bindle, not only the upgrade's; a bare `git push` sent them
+    # without the fetch and the secret check that every other push bindle makes goes through.
+    def test_update_push_goes_through_the_secret_check(self):
+        b = self.make_bindle("acme")
+        remote = self.tmp / "acme.git"
+        subprocess.run(["git", "clone", "-q", "--bare", str(b), str(remote)], check=True)
+        bindle.git(b, "remote", "add", "origin", str(remote))
+        bindle.git(b, "push", "-q", "-u", "origin", "HEAD")
+        head = bindle.git(remote, "rev-parse", "HEAD")
+        with open(b / "rules.md", "a", encoding="utf-8") as f:
+            f.write("api_key = abcdefghijklmnop1234\n")
+        with open(b / "hooks/run", "a", encoding="utf-8") as f:
+            f.write("# older\n")
+        bindle.git(b, "commit", "-qam", "a key, and an older hook")
+        code, out = self.run_cli("update", "--after-pull", "--push")
+        self.assertEqual(code, 1, out)
+        self.assertIn("acme: not pushed", out)
+        self.assertEqual(bindle.git(remote, "rev-parse", "HEAD"), head)
 
     def rewrite_origin(self, origin):
         """The remote replaces its history (say, to scrub a file): same content, new commits, a retagged release."""
@@ -331,6 +384,19 @@ class UpdatePullsFirstTest(InstallCase):
             return self.run_cli("update", "--after-pull", "--push")
         finally:
             os.environ["BINDLE_HOME"] = self.env["BINDLE_HOME"]
+
+    # update read each bindle's version before pulling it, so an upgrade a newer bindle had just pushed looked like
+    # an old bindle: this copy put its own older files back and pushed them to every machine.
+    def test_update_doesnt_undo_an_upgrade_from_a_newer_bindle_that_the_pull_brought(self):
+        meta = json.loads((self.laptop / "bindle.json").read_text(encoding="utf-8"))
+        (self.laptop / "bindle.json").write_text(json.dumps({**meta, "bindle_version": "99.0.0"}), encoding="utf-8")
+        with open(self.laptop / "hooks/run", "a", encoding="utf-8") as f:
+            f.write("# from a newer bindle\n")
+        bindle.git(self.laptop, "commit", "-qam", "Upgrade bindle files to bindle 99.0.0"); bindle.git(self.laptop, "push", "-q")
+        code, out = self.update_on_pc()
+        self.assertIn("newer than this copy", out)
+        self.assertIn("# from a newer bindle", (self.pc / "hooks/run").read_text(encoding="utf-8"))
+        self.assertEqual(bindle.git(self.remote, "rev-parse", "HEAD"), bindle.git(self.laptop, "rev-parse", "HEAD"))
 
     # One command should leave everything current: the plugin and a global bindle's user-scope install live in
     # Claude Code, not git, and were separate steps people forgot on their other machines.

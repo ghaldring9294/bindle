@@ -155,7 +155,8 @@ Details, each from a probe (Claude Code v2.1.331, macOS):
 - **One change to a bindle at a time** (0.42.2 for promotion; every writer since the release after it). Sync in each session that starts or ends, promotion and `upgrade` all run git in the same bindle, and sessions start side by side (two terminals, a resume). Each takes a lock file in the bindle's git folder first.
   - A command the person asked for waits up to 30 seconds and then refuses, saying why.
   - A hook waits 2 seconds and then skips its sync, noting it in the sync log, because whatever holds the lock is doing the same work or the next session start catches up.
-  - A lock older than a minute was left by a run that was killed, and is taken over.
+  - A lock older than a minute was left by a run that was killed, and is taken over. The lock names its holder, and a run removes only its own: one paused past a minute (a laptop asleep) finds its lock taken over when it wakes, and must not remove the new holder's.
+  - A lock that can't be made at all (a git folder this user can't write to) counts as busy, so it ends within the same wait.
 - **Never blocks a session.** Each network call gives up after a few seconds (HTTP on a stalled transfer, SSH on a slow connect, unless the repo or person sets their own SSH command), and a timeout ends git's helper processes too; a session start makes at most two (fetch and push; the pull is then a local fast-forward), within its 20-second hook.
   - Being offline (no network, DNS, a refused or timed-out connection) is normal and isn't flagged; anything else, like a rejected key or a missing repository, is a problem.
   - Session end can't show anything, so the next session start shows the problems the last session end logged, including code a rebase brought in.
@@ -190,6 +191,7 @@ Promotion is the only way bindle moves material between bindles, and it has to c
 
 **Every change to a read-only bindle goes this way** (decided 2026-11-25). An `explicit`-writes bindle is read-only in every folder, so promotion has to reach all of it, or changes slip in as direct edits.
 - `--kind file` places any file by its path in the target (`rules.md`, agents, a file in a memory subfolder), and `--remove` takes an item out, both checked and committed the same way.
+  - Git's folder and bindle's own files are never a destination, and a path part ending in a dot or naming a Windows device (`nul`, `con`) is refused on every OS: Windows drops the dot, so `.git./config` would be written into `.git`.
 - A general kind rather than one kind per part of a bindle, so a new part needs no new kind.
 - Promotion can store nearly anything a person's `~/.claude` could hold (decided 2026-11-27: friction is the wrong tool; intent is the point).
 - The source can be the target itself (decided 2026-11-28): changing such a bindle's own memory from a folder where it's read-only is an ordinary request, so it's the same reviewed, committed step, minus the private-terms check, since nothing crosses a boundary; the secret check stays.
@@ -254,17 +256,19 @@ A read-only bindle is **visible, not sealed**: its rules and memory index are sh
   - An earlier version had bash hooks beside a Python CLI; they disagreed on paths with accents and on non-ASCII file names.
 - **Managed files are byte-identical copies, and hold no logic.** Each bindle carries `hooks/hooks.json` and `hooks/run`.
   - `doctor` flags a copy that differs, and `upgrade` replaces it.
-  - `hooks/run` only finds bindle on this machine (it reads `~/bindles/bindle.path`) and hands over to bindle's hook code; when it can't find bindle it says so and the session goes on.
+  - `hooks/run` only finds bindle on this machine (it reads `~/bindles/bindle.path`) and hands over to bindle's hook code; when it can't find bindle it says so and the session goes on. It says so at session start as a `systemMessage`, which Claude Code shows in the terminal; a hook's stderr is shown nowhere when the hook exits 0, and a machine that pulled an upgraded bindle before updating bindle would otherwise lose rules, memory and sync without a word. It looks for `bindle.path` where bindle writes it: `$BINDLE_HOME`, or `bindles` in the home folder, which on Windows is `%USERPROFILE%` even when bash's `$HOME` is elsewhere.
   - So a new release of bindle reaches every bindle as soon as bindle's plugin updates, and the managed files rarely change.
 - **The hook code lives in bindle, not in each bindle (decided 2026-12-27).** Until then every bindle carried its own copy of the hook code, so that a bindle worked on a machine without the bindle tool.
   - The price was that most releases needed `bindle upgrade` in every bindle, then a push and a pull on every machine.
   - In practice the person always installs bindle's plugin alongside their bindles, so that goal was dropped in favour of painless upgrades.
   - Each bindle still has its own hooks, so each keeps its own output cap; only the code moved.
-  - `bindle.path` is written by the copy of bindle that Claude Code runs: the session check and `install` always write it, `update` writes it after updating the plugin, and any other command writes it only when it's missing or names a folder that's gone, so running bindle from a development clone doesn't point every bindle at that clone.
+  - `bindle.path` is written by the copy of bindle that Claude Code runs: the session check and `install` always write it, and any other command writes it only when it's missing or names a folder that's gone, so running bindle from a development clone doesn't point every bindle at that clone.
   - Known lag: after the plugin is updated by hand, hooks use the previous copy for one more session, because the session check and the hooks start at the same time.
   - A bindle not yet upgraded keeps running its own old copy until `bindle upgrade` removes it.
 - **`upgrade` never overwrites a bindle's own files.** It replaces managed files, removes obsolete ones, adds template files a bindle has never had (one deleted from its history stays deleted; in a shallow clone, where history is incomplete, it adds none), appends missing template lines to `.gitignore` and `.gitattributes`, stamps the layout version, and commits only what it touched.
 - **`upgrade` never goes backwards.** It records the bindle version that wrote the files (`bindle_version` in `bindle.json`).
+  - A copy of bindle that holds unreleased changes (entries under Unreleased in the changelog) records one patch past its release (decided 2026-12-27). It still carries the release's number, and stamped with that, a bindle it upgraded looks old to the release itself on another machine, which puts the old files back; the two machines then undo each other at every sync.
+  - `update` reads a bindle's `bindle_version` after pulling it, not before: the pull may be what brought a newer bindle's upgrade.
   - An older copy of bindle on another machine sees newer files as drift; upgrading from it would put old hooks back and sync would spread them, so `upgrade` refuses (`--all` skips that bindle, upgrades the rest and exits with an error) and `doctor` and the session check say to pull bindle instead.
 - **A locked bindle is upgraded by the person.** Where a bindle is read-only, Claude can't change it, including through `bindle upgrade` in the shell. `doctor` prints the exact command to run.
 - **`bindle.json` marks a bindle** and carries a layout number, so tools can tell a bindle from any other plugin and migrate old layouts.
@@ -273,9 +277,10 @@ A read-only bindle is **visible, not sealed**: its rules and memory index are sh
 - **`bindle new` inside a project repo** adds the bindle to that repo's `.git/info/exclude`, never the team's `.gitignore`.
 - **`update` pulls, then hands over.** It fast-forwards bindle's own clone to the newest release tag (never merging over local changes), then runs the freshly pulled `bindle` to refresh the install and upgrade every bindle, so the new code and templates do the work, not the copy already loaded.
   - It moves to the newest release tag on the branch, not the branch's tip (decided 2026-12-27): main holds merged changes that aren't released yet, a plugin install only updates when the version changes, and both kinds of install should run the same thing. A clone already past the newest release was moved there on purpose and is left alone.
+  - A plugin installed fresh between releases still gets main as it is, labelled with the last release: Claude Code installs from the marketplace's branch, and only updates wait for a version change. That's accepted; the stamp one patch past the release (above) keeps such a copy and a released one from undoing each other's upgrades.
   - It pulls each bindle (fast-forward only) before upgrading it and skips one it can't bring up to date: two machines upgrading their own copies make competing commits of the same change, and then neither pulls cleanly.
   - A pull that would overwrite an uncommitted change is refused by git, leaving the change as it was.
-  - Pushing upgraded bindles stays the person's call (`--push`).
+  - Pushing upgraded bindles stays the person's call (`--push`). It is sync's own push (fetch first, the rewritten-history check, the secret check), since it sends every unpushed commit in the bindle, not only the upgrade's.
 - **`install` only links** the CLI onto `PATH`; the plugin provides `/bindle`, `/bindle:promote` and the session check.
   - `--cleanup` removes what the pre-plugin install put in `~/.claude`: links into bindle's old `global/` folder (dangling since the move) or copies it marked, never anything else there.
   - `doctor` warns when those remain, and when bindle's own plugin isn't enabled, since adding its marketplace alone doesn't install it.

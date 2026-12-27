@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import (  # noqa: E402
-    bindle, contextlib, importlib, io, unittest,
+    bindle, contextlib, importlib, io, mock, Path, tempfile, unittest,
 )
 
 
@@ -136,6 +136,16 @@ class DocsTest(unittest.TestCase):
         for bad in ("# Changelog\n\n## Unreleased\n\n## 1.2.3 (2026-01-01)\n", "# Changelog\n\n## 1.2.3 (2026-01-01)\n"):
             with self.assertRaises(SystemExit):
                 release.name_unreleased(bad, "1.3.0", "2026-02-02")
+        # The whole run, on a copy: it writes the two files, and nothing else here runs those lines on Python 3.9.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / ".claude-plugin").mkdir()
+            (base / ".claude-plugin" / "plugin.json").write_text('{\n  "name": "bindle",\n  "version": "1.2.3"\n}\n', encoding="utf-8")
+            (base / "CHANGELOG.md").write_text(log, encoding="utf-8")
+            with mock.patch.object(release, "BASE", base), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(release.main(["minor"]), 0)
+            self.assertEqual((base / ".claude-plugin" / "plugin.json").read_bytes(), b'{\n  "name": "bindle",\n  "version": "1.3.0"\n}\n')
+            self.assertIn(b"## 1.3.0 (", (base / "CHANGELOG.md").read_bytes())
 
     # Typing `bindle` alone is how people discover the commands; an error there is a dead end.
     def test_bare_bindle_prints_every_command(self):

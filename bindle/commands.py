@@ -1,4 +1,5 @@
 """install, new, attach, detach, sync, doctor and the session check."""
+import contextlib
 import filecmp
 import json
 import os
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from . import global_rules, machine
 from .promote import private_terms
-from .core import (AUDIT_HINT, BASE, WINDOWS, HOOK_OUTPUT_LIMIT, LAYOUT, MANAGED, NAME_RE, RULES_LIMIT, TEMPLATE, VERSION, BindleError, check_folder,
+from .core import (AUDIT_HINT, BASE, WINDOWS, HOOK_OUTPUT_LIMIT, LAYOUT, MANAGED, NAME_RE, RULES_LIMIT, TEMPLATE, VERSION, FILES_VERSION, BindleError, check_folder,
                    claude, declared_bindles, directory_marketplaces, enclosing_repo_problems,
                    exclude_from_enclosing_repo, bindles_home, domains, quote, ref, set_domain, extra_code, what_loads, find_bindle, known_bindles, register, git, git_health, name_problems, hooks, is_writable, last_sync, user_settings_path, load_bindle,
                    lock_is_exact, lock_rules, missing_bindles, plugin_id, read_json, real, secret_hits, set_lock,
@@ -170,7 +171,9 @@ def newest_if_newer(tags):
 
 def newer_release(repo):
     """The newest vX.Y.Z tag in bindle's own repo, when it's newer than this copy. Local only; refresh_tags fetches."""
-    return newest_if_newer((hooks().git_out(repo, "tag", "--list", "v*") or "").split())
+    h = hooks()  # only tags on the branch update follows: one elsewhere is a release update would never reach
+    on = ("--merged", "@{upstream}") if h.has_upstream(repo) else ()
+    return newest_if_newer((h.git_out(repo, "tag", "--list", "v*", *on) or "").split())
 
 
 def marketplace_clone():
@@ -186,7 +189,11 @@ def release_list():
 
 def listed_release():
     """For a plugin install: the newest release the remote listed (refresh_release_list), when newer than this copy."""
-    listed = release_list()
+    listed, answer = release_list(), release_list().with_suffix(".new")
+    with contextlib.suppress(OSError):
+        # An empty answer is a run that failed (offline) or hasn't finished; one a few seconds old is complete.
+        if answer.stat().st_size and time.time() - answer.stat().st_mtime > 5:
+            os.replace(answer, listed)
     text = listed.read_text(encoding="utf-8", errors="ignore") if listed.is_file() else ""
     return newest_if_newer(re.findall(r"refs/tags/(v[0-9.]+)$", text, re.M))
 
@@ -199,7 +206,9 @@ def refresh_release_list(max_age=86400):
     if clone is None or (listed.exists() and time.time() - listed.stat().st_mtime < max_age):
         return None
     listed.parent.mkdir(parents=True, exist_ok=True)
-    with open(listed, "w", encoding="utf-8") as out:
+    # Into a second file, which listed_release moves into place: written straight to the list, a run that fails
+    # (offline) would empty it, and the release it named would go unmentioned.
+    with open(listed.with_suffix(".new"), "w", encoding="utf-8") as out:
         return background_git(["-C", str(clone), "ls-remote", "--tags", "--refs", "origin", "v*"], stdout=out)
 
 
@@ -328,7 +337,7 @@ def cmd_new(args):
         raise BindleError(f"{dest} already exists and isn't empty.")
     copy_template(dest, name)
     meta = read_json(dest / "bindle.json")
-    meta.update({"sync": bool(args.sync), "audience": args.audience, "writes": args.writes, "bindle_version": VERSION})
+    meta.update({"sync": bool(args.sync), "audience": args.audience, "writes": args.writes, "bindle_version": FILES_VERSION})
     write_json(dest / "bindle.json", meta)
 
     excluded = exclude_from_enclosing_repo(dest)

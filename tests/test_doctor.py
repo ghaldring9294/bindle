@@ -127,7 +127,7 @@ class NewerFilesTest(BindleTest):
         with open(b / "hooks/run", "a", encoding="utf-8") as fh:
             fh.write("# drifted\n")
         self.run_cli("upgrade", b)
-        self.assertEqual(json.loads((b / "bindle.json").read_text(encoding="utf-8"))["bindle_version"], bindle.core.VERSION)
+        self.assertEqual(json.loads((b / "bindle.json").read_text(encoding="utf-8"))["bindle_version"], bindle.core.FILES_VERSION)
 
 
 if __name__ == "__main__":

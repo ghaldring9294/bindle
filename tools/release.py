@@ -54,8 +54,10 @@ def main(argv):
         print(f"Would release {version} (now {current}).")
         return 0
     # Replace the one line, so the file's formatting stays as it is.
-    manifest_path.write_text(manifest_text.replace(f'"version": "{current}"', f'"version": "{version}"', 1), encoding="utf-8", newline="\n")
-    changelog_path.write_text(changelog, encoding="utf-8", newline="\n")
+    for path, text in ((manifest_path, manifest_text.replace(f'"version": "{current}"', f'"version": "{version}"', 1)),
+                       (changelog_path, changelog)):
+        with open(path, "w", encoding="utf-8", newline="\n") as f:  # Path.write_text takes newline only from Python 3.10
+            f.write(text)
     print(f"Released {version} in CHANGELOG.md and .claude-plugin/plugin.json. Commit, merge by PR, then on main: "
           f"git tag v{version} && git push origin v{version}")
     return 0

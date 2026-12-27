@@ -92,15 +92,37 @@ class ShimTest(BindleTest):
 
     # On a machine where bindle isn't installed (or its folder moved), a failing hook would put an error in every
     # session, and a silent one would leave the person wondering why memories stopped syncing.
+    # Claude Code shows a hook's stderr nowhere when it exits 0, so the session start says it as a systemMessage,
+    # which reaches the terminal: a machine that pulled an upgraded bindle before updating bindle would otherwise
+    # lose rules, memory and sync without a word.
     def test_the_shim_says_so_and_exits_0_when_bindle_isnt_found(self):
         self.path_file.unlink()
         for case in ("missing", "stale"):
             out = self.shim()
             self.assertEqual(out.returncode, 0, case)
-            self.assertEqual(out.stdout, "", case)
-            self.assertIn("didn't run, because bindle wasn't found on this machine", out.stderr, case)
-            self.assertIn("install or update bindle's plugin", out.stderr, case)
+            said = json.loads(out.stdout)["systemMessage"]
+            self.assertIn("didn't run", said, case)
+            self.assertIn("because bindle wasn't found on this machine", said, case)
+            self.assertIn("install or update bindle's plugin", said, case)
+            for command in ("rules", "session-end"):  # once per session start is enough, and these show nothing
+                out = self.shim(command)
+                self.assertEqual((out.returncode, out.stdout), (0, ""), case)
+                self.assertIn("because bindle wasn't found on this machine", out.stderr, case)
             self.path_file.write_text((self.tmp / "gone").as_posix() + "\n", encoding="utf-8")
+
+    # bindle writes bindle.path under the home folder Python reports, %USERPROFILE% on Windows; bash's $HOME can
+    # point elsewhere (a network home), and a launcher that looked only there would never find bindle.
+    @unittest.skipUnless(os.name == "nt", "Windows: bash's HOME and Python's home folder can differ")
+    def test_the_shim_looks_where_bindle_writes_when_bashs_home_is_elsewhere(self):
+        home = self.tmp / "profile"
+        (home / "bindles").mkdir(parents=True)
+        shutil.copy(self.path_file, home / "bindles" / "bindle.path")
+        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(self.b), "CLAUDE_PROJECT_DIR": str(self.f),
+               "USERPROFILE": str(home), "HOME": str(self.tmp / "elsewhere")}
+        del env["BINDLE_HOME"]
+        out = subprocess.run([git_bash(), (self.b / "hooks/run").as_posix(), "session-start"], env=env, capture_output=True, text=True)
+        self.assertNotIn("wasn't found", out.stdout + out.stderr)
+        self.assertIn("is on and writable", out.stdout, out.stderr)
 
     # A bindle that kept its old copy of the hook code would run that copy forever, missing every later fix;
     # one upgrade must swap it for the shim.

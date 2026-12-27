@@ -2,11 +2,21 @@
 # Runs this bindle's hooks with the bindle installed on this machine. The code lives in bindle, not here:
 # bindle.path, in the bindles folder, names bindle's own folder, and bindle keeps it current.
 # Managed by bindle: `bindle doctor` flags a copy that differs from the base template.
-path_file="${BINDLE_HOME:-$HOME/bindles}/bindle.path"
+# The bindles folder is where bindle itself looks: $BINDLE_HOME, or bindles in the home folder, which on Windows
+# is %USERPROFILE% even when bash's $HOME points somewhere else.
+if [ -n "$BINDLE_HOME" ]; then homes=("$BINDLE_HOME"); else homes=("${USERPROFILE:+$USERPROFILE/bindles}" "$HOME/bindles"); fi
 bindle=""
-[ -f "$path_file" ] && IFS= read -r bindle < "$path_file"
+for home in "${homes[@]}"; do
+  [ -n "$home" ] && [ -f "$home/bindle.path" ] && IFS= read -r bindle < "$home/bindle.path" && break
+done
 if [ -n "$bindle" ] && [ -f "$bindle/bin/bindle-hook" ]; then
   exec bash "$bindle/bin/py" "$bindle/bin/bindle-hook" "$@"
 fi
-echo "bindle: the hooks of the bindle at $(cd "$(dirname "$0")/.." && pwd) didn't run, because bindle wasn't found on this machine; install or update bindle's plugin, then start a new session" >&2
+message="bindle: the hooks of the bindle at $(cd "$(dirname "$0")/.." && pwd) didn't run (no rules, memory or sync from it), because bindle wasn't found on this machine; install or update bindle's plugin, then start a new session"
+if [ "$1" = "session-start" ]; then
+  # As a systemMessage, which Claude Code shows in the terminal: a hook's stderr is shown nowhere when it exits 0.
+  printf '{"systemMessage": "%s"}\n' "$(printf '%s' "$message" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+else
+  echo "$message" >&2
+fi
 exit 0

@@ -4,12 +4,30 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import (  # noqa: E402
-    bindle, BindleTest, json, os, subprocess, unittest,
+    bindle, BindleTest, json, mock, os, subprocess, unittest,
 )
 
 
 class UpgradeTest(BindleTest):
     """Base updates reach existing bindles only through upgrade, since each bindle carries its own copies."""
+
+    # main holds changes that aren't released yet, and a copy running them still carries the last release's number.
+    # Stamped with that number, a bindle it upgraded looks old to the release itself on another machine, which
+    # puts the old files back; the two machines then undo each other at every sync.
+    def test_a_copy_with_unreleased_changes_stamps_past_its_release(self):
+        core = bindle.core
+        major, minor, patch = core.version_tuple(core.VERSION)
+        base = self.tmp / "copy"
+        base.mkdir()
+        with mock.patch.object(core, "BASE", base):
+            self.assertEqual(core.files_version(), core.VERSION)  # no changelog: a release
+            for unreleased, expected in (("- **A change.**\n\n", f"{major}.{minor}.{patch + 1}"), ("\n", core.VERSION)):
+                (base / "CHANGELOG.md").write_text(f"# Changelog\n\n## Unreleased\n\n{unreleased}## {core.VERSION} (2026-01-01)\n\n- x\n",
+                                                   encoding="utf-8")
+                self.assertEqual(core.files_version(), expected)
+        b = self.make_bindle("acme")
+        self.assertEqual(json.loads((b / "bindle.json").read_text(encoding="utf-8"))["bindle_version"], core.FILES_VERSION)
+        self.assertFalse(core.from_newer_bindle(core.load_bindle(b)))  # its own stamp is never "newer"
 
     def test_brings_a_drifted_or_old_bindle_up_to_date_and_commits(self):
         b, f = self.make_bindle("acme"), self.folder()

@@ -22,6 +22,7 @@ SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 # A "file" is any other file in the target, named by its path there (rules.md, agents/x.md); promotion only, not the outbox.
 PROMOTE_KINDS = [*KINDS, "file"]
 PATH_PART_RE = re.compile(r"^[A-Za-z0-9_.][A-Za-z0-9_.-]*$")
+WINDOWS_DEVICE_RE = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.I)
 BINDLES_OWN = ("bindle.json", "private-terms.txt", "hooks", "outbox")  # bindle's machinery, never promoted into
 # Settings, plugin manifest and MCP servers act in every session where the bindle is on: promotable once the person accepts that.
 RUNS_IN_SESSIONS = (".claude", ".claude-plugin", ".mcp.json")
@@ -33,7 +34,7 @@ def private_terms(b):
     f = b["root"] / "private-terms.txt"
     if not f.exists():
         return []
-    return [t.strip() for t in f.read_text(encoding="utf-8").splitlines() if t.strip() and not t.strip().startswith("#")]
+    return [t.strip() for t in f.read_text(encoding="utf-8-sig").splitlines() if t.strip() and not t.strip().startswith("#")]
 
 
 def terms_in(text, terms):
@@ -121,7 +122,7 @@ def bindle_lines(b):
         if rel.split("/")[0] in LEAK_SKIP or not f.is_file():
             continue
         yield rel, None, rel
-        for n, line in enumerate(f.read_bytes().decode("utf-8", errors="ignore").splitlines(), 1):
+        for n, line in enumerate(hooks().as_text(f.read_bytes()).splitlines(), 1):
             yield rel, n, line
 
 
@@ -220,7 +221,7 @@ def leak_hits(b, slug, description, src, allowed=(), terms=True):
     for f in draft_files(src):
         rel = src.name if src.is_file() else f"{src.name}/{f.relative_to(src).as_posix()}"
         hits += [(f"file name {rel}", t) for t in terms_in(rel, terms)]
-        text = f.read_bytes().decode("utf-8", errors="ignore")
+        text = hooks().as_text(f.read_bytes())
         hits += [(rel, t) for t in terms_in(text, terms)]
         if hooks().looks_secret(text):
             hits.append((rel, "possible secret"))
@@ -248,7 +249,10 @@ def check_name(slug, kind, allowed=()):
             raise BindleError("Name must be lowercase letters, digits, hyphens or underscores.")
         return
     parts = slug.split("/")
-    if "\\" in slug or not all(PATH_PART_RE.match(p) and p not in (".", "..") for p in parts):
+    # Windows drops a trailing dot from a name and treats CON, NUL and the like as devices: ".git./config" would
+    # pass the checks below as a name of its own and then be written into .git.
+    if ("\\" in slug or not all(PATH_PART_RE.match(p) and not p.endswith(".") for p in parts)
+            or any(WINDOWS_DEVICE_RE.match(p) for p in parts)):
         raise BindleError(f"{slug!r}: a file's name is its path in the target (rules.md, memory/machines/x.md): "
                           "letters, digits, '.', '_' and '-', parts joined by '/', no '.' or '..' parts.")
     if ".git" in (p.lower() for p in parts):
@@ -630,9 +634,11 @@ def cmd_collect(args):
     if args.dry_run:
         print("Dry run: nothing moved. Run it again without --dry-run to collect.")
         return 0
-    moved, target_ok, pushed = place(source, target, ready)
     names = ", ".join(it["slug"] for it in todo)
+    # The source is held from before the target is written: found busy afterwards, the items would be delivered
+    # and still in the outbox, and the next collect would deliver a note twice.
     with locked(source["root"]):
+        moved, target_ok, pushed = place(source, target, ready)
         for it in todo:
             shutil.rmtree(it["dir"])
         source_ok = commit(source["root"], f"Outbox: delivered to {target['name']}: {names}", "outbox")

@@ -107,11 +107,29 @@ def version_tuple(text):
     return tuple(int(n) for n in m.groups()) if m else None
 
 
+def files_version():
+    """The version this copy stamps on a bindle's files. A copy holding unreleased changes (entries under Unreleased
+    in the changelog) stamps one patch past its release: stamped with the release's own number, the release itself,
+    on another machine, would take the bindle for an older one and put its old files back."""
+    try:
+        text = (BASE / "CHANGELOG.md").read_text(encoding="utf-8")
+    except OSError:
+        return VERSION
+    m = re.search(r"^## Unreleased[ \t]*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+    if not (m and m.group(1).strip()):
+        return VERSION
+    major, minor, patch = version_tuple(VERSION)
+    return f"{major}.{minor}.{patch + 1}"
+
+
+FILES_VERSION = files_version()
+
+
 def from_newer_bindle(b):
     """True when a newer bindle (on another machine) last wrote this bindle's files: upgrading from this copy
     would put old hooks back, and sync would spread them."""
     files_from = version_tuple(b["files_from"])
-    return bool(files_from) and files_from > version_tuple(VERSION)
+    return bool(files_from) and files_from > version_tuple(FILES_VERSION)
 
 
 def bindles_home():

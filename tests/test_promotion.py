@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import (  # noqa: E402
-    bindle, BindleTest, HERE, json, os, subprocess, time, unittest,
+    bindle, BindleTest, HERE, json, mock, os, subprocess, time, unittest,
 )
 
 
@@ -85,6 +85,67 @@ class PromotionTest(BindleTest):
         code, out = self.run_cli("promote", self.acme, self.draft, "--into", self.personal, "--name", "small-prs")
         self.assertEqual(code, 0, out)
         self.assertFalse(lock.exists())
+
+    # A git folder this user can't write to (another owner, a read-only mount) must end as "busy" within the wait,
+    # not spin until the hook's timeout or hang a command for good.
+    def test_a_lock_that_cant_be_made_gives_up_within_the_wait(self):
+        h = bindle.core.hooks()
+        started = time.time()
+        with mock.patch.object(h.os, "open", side_effect=PermissionError("denied")):
+            with self.assertRaises(h.Busy):
+                with h.locked(self.personal, wait=0.3):
+                    self.fail("held a lock that was never made")
+        self.assertLess(time.time() - started, 10)
+
+    # A run paused past the stale time (a laptop asleep) has its lock taken over; when it wakes and finishes, it
+    # must not delete the lock of the run that now holds the bindle.
+    def test_a_run_releases_only_its_own_lock(self):
+        h = bindle.core.hooks()
+        lock = h.git_path(self.personal, "bindle.lock")
+        with h.locked(self.personal):
+            lock.write_text("another run", encoding="utf-8")  # taken over meanwhile
+        self.assertEqual(lock.read_text(encoding="utf-8"), "another run")
+
+    # Found busy after the target was written, the items would be delivered and still in the outbox, and the next
+    # collect would deliver a note twice.
+    def test_collect_delivers_nothing_while_the_source_is_being_changed(self):
+        self.assertEqual(self.add()[0], 0)
+        h = bindle.core.hooks()
+        with h.locked(self.acme), mock.patch.object(h, "LOCK_WAIT", 0.3):
+            code, out = self.run_cli("collect", self.acme, "--into", self.personal, "--items", "small-prs")
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse((self.personal / "memory/small-prs.md").exists(), out)
+        self.assertTrue((self.acme / "outbox/small-prs").exists())
+        self.assertEqual(self.run_cli("collect", self.acme, "--into", self.personal, "--items", "small-prs")[0], 0)
+
+    # Windows drops a trailing dot from a file name and treats CON, NUL and the like as devices, so ".git./config"
+    # passed the protected-path checks as a name of its own and then replaced the target's git config.
+    def test_a_file_name_windows_would_read_as_a_protected_one_is_refused(self):
+        before = (self.personal / ".git/config").read_bytes(), (self.personal / "bindle.json").read_bytes()
+        for name in (".git./config", "bindle.json.", "hooks./run", ".mcp.json.", "nul", "memory/con.md", "memory./x.md"):
+            code, out = self.run_cli("promote", self.acme, self.draft, "--into", self.personal, "--name", name,
+                                     "--kind", "file", "--replace")
+            self.assertNotEqual(code, 0, f"{name}: {out}")
+        self.assertEqual(((self.personal / ".git/config").read_bytes(), (self.personal / "bindle.json").read_bytes()), before)
+        self.assertFalse((self.personal / ".mcp.json").exists())
+
+    # Windows tools save UTF-16 (PowerShell's > does), and read as UTF-8 it matches nothing: the draft would pass
+    # the leak check and the secret check with the domain's name and a key in it.
+    def test_a_utf16_draft_is_read_as_text_by_the_leak_and_secret_checks(self):
+        self.draft.write_bytes("Acme is the client.\napi_key = abcdefghijklmnop1234\n".encode("utf-16"))
+        code, out = self.run_cli("promote", self.acme, self.draft, "--into", self.personal, "--name", "client")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("Acme", out)
+        self.assertIn("possible secret", out)
+        self.assertFalse((self.personal / "memory/client.md").exists())
+
+    # PowerShell 5.1 writes a byte-order mark; read as part of the first term, it made that term match nothing.
+    def test_a_byte_order_mark_in_the_terms_file_doesnt_disable_the_first_term(self):
+        (self.acme / "private-terms.txt").write_bytes(b"\xef\xbb\xbfAcme\n")
+        self.draft.write_text("Acme is the client.\n", encoding="utf-8")
+        code, out = self.run_cli("promote", self.acme, self.draft, "--into", self.personal, "--name", "client")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("Acme", out)
 
     # Collected items pile up otherwise; they're already in the target and in git history.
     # Before 0.14, collect left delivered items in the outbox marked "collected"; clean removes those.

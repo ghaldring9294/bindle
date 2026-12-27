@@ -318,6 +318,25 @@ class Busy(Exception):
     """Another session or command holds the bindle's lock."""
 
 
+def clear_stale_lock(lock):
+    """Remove a lock a killed run left behind; True when this call removed it. It is moved aside first, which only
+    one of several waiters can do, and put back if it turns out to be the fresh lock of a waiter that got there first:
+    otherwise two waiters that both saw the stale lock would both end up holding the bindle."""
+    try:
+        seen = lock.stat()
+        if time.time() - seen.st_mtime <= LOCK_STALE:
+            return False
+        aside = lock.with_name(f"{lock.name}.{os.getpid()}")
+        os.replace(lock, aside)
+        if aside.stat().st_mtime_ns != seen.st_mtime_ns:
+            os.rename(aside, lock)
+            return False
+        aside.unlink()
+        return True
+    except OSError:
+        return False
+
+
 @contextlib.contextmanager
 def locked(root, wait=LOCK_WAIT):
     """One change to a bindle at a time: sync in every session that starts or ends, promotion and upgrade all run git
@@ -327,26 +346,27 @@ def locked(root, wait=LOCK_WAIT):
     if lock is None:  # not a git repo: nothing to commit, so nothing to serialize
         yield
         return
-    deadline = time.time() + wait
+    deadline, mine = time.time() + wait, f"{os.getpid()} {time.time_ns()}"
     while True:
         try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, mine.encode())
+            os.close(fd)
             break
-        except (FileExistsError, PermissionError):  # PermissionError: Windows, while the holder is deleting it
-            try:
-                if time.time() - lock.stat().st_mtime > LOCK_STALE:
-                    lock.unlink()
-                    continue
-            except OSError:
-                continue  # released between the two calls
+        # PermissionError: Windows, while the holder is deleting it; or a git folder this user can't write to
+        except (FileExistsError, PermissionError):
+            if clear_stale_lock(lock):
+                continue
             if time.time() > deadline:
                 raise Busy(str(lock))
             time.sleep(0.05)
     try:
         yield
     finally:
+        # Only its own: a run paused past LOCK_STALE (a laptop asleep) had its lock taken over, and this one is another's.
         with contextlib.suppress(OSError):
-            lock.unlink()
+            if lock.read_text() == mine:
+                lock.unlink()
 
 
 def synced(root, log, *steps, wait=HOOK_LOCK_WAIT):

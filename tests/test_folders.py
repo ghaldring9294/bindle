@@ -12,7 +12,7 @@ class NewTest(BindleTest):
     def test_scaffolds_a_plugin_shaped_bindle_named_throughout(self):
         b = self.make_bindle("acme")
         self.assertEqual(json.loads((b / "bindle.json").read_text(encoding="utf-8")), {"name": "acme", "layout": 1, "sync": False, "audience": "private", "writes": "implicit",
-                                                                   "bindle_version": bindle.core.VERSION})
+                                                                   "bindle_version": bindle.core.FILES_VERSION})
         self.assertEqual(json.loads((b / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["name"], "acme")
         self.assertEqual(json.loads((b / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))["name"], "bindle-acme")
         for d in ["memory", "notes", "projects", "skills", "commands", "agents"]:
