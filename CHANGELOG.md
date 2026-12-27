@@ -2,6 +2,13 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.42.1 (2026-12-26)
+
+No upgrade needed. Run `bindle update`, then restart Claude Code.
+
+- **The bindle tools say which folder they act on by default.** Each tool's `folder` now reads "the folder this session started in, which the server runs from; pass it whenever the request is about another folder" instead of "cwd", and `/bindle` says the same. Left out, the tool acts on the session's start folder even when the request was about another one (#24).
+- **A test runs the server from an unrelated folder** and checks that `doctor` and `detach` act on the folder passed, not the server's own.
+
 ## 0.42.0 (2026-12-07)
 
 No upgrade needed. Run `bindle update`, then restart Claude Code, for the new skill.

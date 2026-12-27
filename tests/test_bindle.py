@@ -765,6 +765,34 @@ class McpLaunchTest(unittest.TestCase):
                              capture_output=True, text=True, timeout=30).stdout
         self.assertIn('"serverInfo"', out)
 
+class McpFolderTest(BindleTest):
+    # The server runs from the folder the session started in. Asked about another folder, it must act on the
+    # one passed: otherwise "detach acme from ~/globex" fails or turns it off in the wrong place, and doctor
+    # describes the session's folder while the person reads it as the one they named (issue #24).
+    def call(self, cwd, name, arguments):
+        msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                    "protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": arguments}}]
+        out = subprocess.run([sys.executable, str(bindle.BASE / "bin" / "bindle-server")], cwd=str(cwd),
+                             input="".join(json.dumps(m) + "\n" for m in msgs), capture_output=True,
+                             text=True, encoding="utf-8", timeout=60).stdout
+        result = next(m for m in map(json.loads, out.splitlines()) if m.get("id") == 2)["result"]
+        return result.get("isError", False), result["content"][0]["text"]
+
+    def test_tools_act_on_the_folder_passed_not_the_one_the_server_runs_in(self):
+        b, target, elsewhere = self.make_bindle("acme"), self.folder("target"), self.folder("elsewhere")
+        self.run_cli("attach", b, target, "--writable")
+
+        failed, out = self.call(elsewhere, "doctor", {"folder": str(target)})
+        self.assertFalse(failed, out)
+        self.assertIn("acme: on, writable", out)
+
+        failed, out = self.call(elsewhere, "detach", {"bindle": "acme", "folder": str(target)})
+        self.assertFalse(failed, out)
+        self.assertNotIn("acme@bindle-acme", self.settings(target).get("enabledPlugins", {}))
+        self.assertFalse((elsewhere / ".claude").exists(), "the server's own folder was touched")
+
+
 class SecretShapesTest(unittest.TestCase):
     # The check runs in a 20s session-start hook; one long line (a hash, a minified blob) once took 40s.
     def test_a_long_line_is_checked_quickly(self):
