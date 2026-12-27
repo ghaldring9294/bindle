@@ -846,6 +846,25 @@ class ReleaseCheckTest(BindleTest):
         self.assertEqual(commands.newer_release(clone), "99.0.0")
         self.assertIsNone(commands.refresh_tags(clone))  # fetched today: no second fetch
 
+    # Most people have bindle only as a plugin: a copy without git, which could never see a new tag, so the
+    # plugin sat on an old version with nothing saying so. It asks the remote and leaves Claude Code's clone alone.
+    def test_a_plugin_install_hears_of_a_release_without_touching_claude_codes_clone(self):
+        from bindle import commands
+        origin, clone = self.tmp / "origin", self.tmp / "claude-config" / "plugins" / "marketplaces" / "bindle"
+        subprocess.run(["git", "init", "-q", str(origin)], check=True)
+        subprocess.run(["git", "-C", str(origin), "commit", "-q", "--allow-empty", "-m", "first"], check=True)
+        subprocess.run(["git", "-C", str(origin), "tag", "v0.0.1"], check=True)
+        self.assertIsNone(commands.refresh_release_list())  # no marketplace clone: nothing to ask
+        clone.parent.mkdir(parents=True)
+        subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
+        subprocess.run(["git", "-C", str(origin), "tag", "v99.0.0"], check=True)
+        self.assertIsNone(commands.listed_release())
+        asked = commands.refresh_release_list()
+        self.assertEqual(asked.wait(timeout=30), 0)
+        self.assertEqual(commands.listed_release(), "99.0.0")
+        self.assertIsNone(commands.refresh_release_list())  # asked today: not again
+        self.assertNotIn("v99.0.0", bindle.git(clone, "tag", "--list"))
+
 
 class UpdateTest(InstallTest):
     """`bindle update` is the one step people remember; it must pull bindle safely and leave every bindle current."""

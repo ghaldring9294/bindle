@@ -163,11 +163,52 @@ def upgrade_due(b):
     return bool(managed_drift(b)) or ((b["layout"] or 1) <= LAYOUT and b["layout"] != LAYOUT)
 
 
+def newest_if_newer(tags):
+    newest = max((t for t in map(version_tuple, tags) if t), default=None)
+    return ".".join(map(str, newest)) if newest and newest > version_tuple(VERSION) else None
+
+
 def newer_release(repo):
     """The newest vX.Y.Z tag in bindle's own repo, when it's newer than this copy. Local only; refresh_tags fetches."""
-    tags = [version_tuple(t) for t in (hooks().git_out(repo, "tag", "--list", "v*") or "").split()]
-    newest = max((t for t in tags if t), default=None)
-    return ".".join(map(str, newest)) if newest and newest > version_tuple(VERSION) else None
+    return newest_if_newer((hooks().git_out(repo, "tag", "--list", "v*") or "").split())
+
+
+def marketplace_clone():
+    """Claude Code's own clone of bindle's marketplace. A plugin install is a copy without git, so this is the one
+    place on the machine that knows bindle's remote."""
+    clone = user_settings_path().parent / "plugins" / "marketplaces" / "bindle"
+    return clone if (clone / ".git").exists() else None
+
+
+def release_list():
+    return bindles_home() / "release-tags"
+
+
+def listed_release():
+    """For a plugin install: the newest release the remote listed (refresh_release_list), when newer than this copy."""
+    listed = release_list()
+    text = listed.read_text(encoding="utf-8", errors="ignore") if listed.is_file() else ""
+    return newest_if_newer(re.findall(r"refs/tags/(v[0-9.]+)$", text, re.M))
+
+
+def refresh_release_list(max_age=86400):
+    """For a plugin install: ask bindle's remote for its release tags in the background, at most once a day, and
+    keep the answer in the bindles folder. It only reads the remote: nothing is fetched into Claude Code's clone,
+    which isn't bindle's to change. Returns the process. Before this, a plugin install never heard of a release."""
+    clone, listed = marketplace_clone(), release_list()
+    if clone is None or (listed.exists() and time.time() - listed.stat().st_mtime < max_age):
+        return None
+    listed.parent.mkdir(parents=True, exist_ok=True)
+    with open(listed, "w", encoding="utf-8") as out:
+        return background_git(["-C", str(clone), "ls-remote", "--tags", "--refs", "origin", "v*"], stdout=out)
+
+
+def background_git(args, stdout=subprocess.DEVNULL):
+    """A git network call the session doesn't wait for; offline, it fails quietly and is tried again next time."""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    env.setdefault("GIT_SSH_COMMAND", "ssh -o ConnectTimeout=5 -o BatchMode=yes")
+    detach = {"creationflags": 0x00000008} if WINDOWS else {"start_new_session": True}  # DETACHED_PROCESS
+    return subprocess.Popen(["git", *args], env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.DEVNULL, **detach)
 
 
 def refresh_tags(repo, max_age=86400):
@@ -178,18 +219,18 @@ def refresh_tags(repo, max_age=86400):
         return None
     if stamp.exists() and time.time() - stamp.stat().st_mtime < max_age:
         return None
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-    env.setdefault("GIT_SSH_COMMAND", "ssh -o ConnectTimeout=5 -o BatchMode=yes")
-    detach = {"creationflags": 0x00000008} if WINDOWS else {"start_new_session": True}  # DETACHED_PROCESS
-    return subprocess.Popen(["git", "-C", str(repo), "fetch", "-q", "--force", "--tags", "origin"], env=env,
-                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **detach)
+    return background_git(["-C", str(repo), "fetch", "-q", "--force", "--tags", "origin"])
 
 
 def update_notes():
     """The session check's lines about bindle itself: a newer release to pull, or bindles due for `bindle upgrade`."""
     if os.environ.get("BINDLE_UPDATE_CHECK") != "off":
-        refresh_tags(BASE)
-        release = newer_release(BASE)
+        if (BASE / ".git").exists():
+            refresh_tags(BASE)
+            release = newer_release(BASE)
+        else:  # installed as a plugin: a copy without git
+            refresh_release_list()
+            release = listed_release()
         if release:  # pull first: upgrading from an old copy would put old hooks back
             return [f"bindle: {release} is available (this is {VERSION}); bindle update"]
     found = known_bindles()[0].values()
