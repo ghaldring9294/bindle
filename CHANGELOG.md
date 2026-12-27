@@ -2,6 +2,12 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.43.0 (2026-12-27)
+
+No upgrade needed. Run `bindle update`, then restart Claude Code.
+
+- **A promotion is pushed at once.** `promote` (and `--remove`, and `collect`) now pushes the target bindle after committing, when the target has sync on, and says "Pushed <bindle>". Before, the commit waited for a later session: the next session start for a bindle that takes explicit writes (craft), or a session where the target is writable for any other, and until then your other machines didn't have what you'd just approved. It uses sync's own push (fetch first, the secret check), so it sends every unpushed commit in that bindle. With sync off it's left for you to push, as before; if the push fails (offline, say), the promotion still lands and says how to push it.
+
 ## 0.42.2 (2026-12-27)
 
 No upgrade needed. Run `bindle update`, then restart Claude Code.

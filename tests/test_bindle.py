@@ -1871,6 +1871,81 @@ def registry_entries(tmp):
     return json.loads(path.read_text(encoding="utf-8"))["bindles"] if path.exists() else {}
 
 
+class PromotionPushTest(BindleTest):
+    """A promotion is a deliberate, reviewed change, so it's pushed at once when the target has sync on. Before
+    0.43, it waited for a later session (the next start for craft, a session where the target is writable for any
+    other), and until then other machines didn't have what the person had just approved."""
+
+    def setUp(self):
+        super().setUp()
+        self.acme = self.make_bindle("acme")
+        self.draft = self.tmp / "draft.md"
+        self.draft.write_text("---\nname: small-prs\ndescription: keep PRs small\ntype: feedback\n---\nKeep PRs small.\n", encoding="utf-8")
+
+    def target(self, name, *flags):
+        root = self.tmp / f"bindle-{name}"
+        code, out = self.run_cli("new", name, "--at", root, *flags)
+        self.assertEqual(code, 0, out)
+        self.remote = self.tmp / f"{name}.git"
+        subprocess.run(["git", "clone", "-q", "--bare", str(root), str(self.remote)], check=True)
+        bindle.git(root, "remote", "add", "origin", str(self.remote))
+        bindle.git(root, "push", "-q", "-u", "origin", "HEAD")
+        return root
+
+    def promote(self, target, *extra):
+        return self.run_cli("promote", self.acme, self.draft, "--into", target, "--name", "small-prs", *extra)
+
+    def on_remote(self, target):
+        return bindle.git(self.remote, "rev-parse", "HEAD") == bindle.git(target, "rev-parse", "HEAD")
+
+    def test_a_promotion_into_craft_reaches_the_remote_at_once(self):
+        craft = self.target("craft", "--sync", "--writes", "explicit")
+        code, out = self.promote(craft)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Pushed craft", out)
+        self.assertTrue(self.on_remote(craft))
+
+    # Not only craft: a promotion into another domain's bindle used to wait for a session where that bindle is writable.
+    def test_a_promotion_into_any_bindle_with_sync_on_is_pushed(self):
+        personal = self.target("personal", "--sync")
+        self.assertIn("Pushed personal", self.promote(personal)[1])
+        self.assertTrue(self.on_remote(personal))
+
+    def test_removing_an_item_is_pushed_too(self):
+        craft = self.target("craft", "--sync", "--writes", "explicit")
+        self.promote(craft)
+        code, out = self.run_cli("promote", self.acme, "--into", craft, "--name", "small-prs", "--remove")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Pushed craft", out)
+        self.assertTrue(self.on_remote(craft))
+
+    # Sync off means the person pushes this bindle themselves; a promotion must not start doing it for them.
+    def test_a_bindle_with_sync_off_is_left_for_the_person_to_push(self):
+        personal = self.target("personal")
+        code, out = self.promote(personal)
+        self.assertEqual(code, 0, out)
+        self.assertFalse(self.on_remote(personal))
+        self.assertIn(f"git -C {bindle.core.quote(str(personal))} push", out)
+
+    # Offline, or a remote that's gone: the promotion is still made and committed, and the person is told it
+    # hasn't left this machine and how to push it.
+    def test_a_push_that_fails_keeps_the_promotion_and_says_so(self):
+        craft = self.target("craft", "--sync", "--writes", "explicit")
+        bindle.git(craft, "remote", "set-url", "origin", str(self.tmp / "gone.git"))
+        code, out = self.promote(craft)
+        self.assertEqual(code, 0, out)
+        self.assertIn("craft not pushed", out)
+        self.assertIn("Keep PRs small.", (craft / "memory/small-prs.md").read_text(encoding="utf-8"))
+        self.assertEqual(bindle.git(craft, "status", "--porcelain"), "")
+
+    def test_a_dry_run_pushes_nothing(self):
+        craft = self.target("craft", "--sync", "--writes", "explicit")
+        (craft / "rules.md").write_text("By hand.\n", encoding="utf-8")
+        bindle.git(craft, "commit", "-qam", "by hand")
+        self.promote(craft, "--dry-run")
+        self.assertFalse(self.on_remote(craft))
+
+
 class ListTest(BindleTest):
     # There's no registry; promotion asks "which bindle?", so this is how Claude and the person see the choices.
     def test_lists_home_bindles_and_ones_attached_here_with_their_state(self):

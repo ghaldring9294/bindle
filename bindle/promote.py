@@ -332,7 +332,7 @@ def place(source, target, items, replace=False):
     """Copy items [(slug, kind, src, description)] into target, add memory index lines and commit there.
     Every destination is checked before anything is written, so a failure leaves the target as it was.
     Something already in the target is replaced only when asked; git history keeps the old version.
-    Returns (paths written, committed)."""
+    Returns (paths written, committed, what to say about pushing)."""
     with locked(target["root"]):
         dests, inbox = {}, target["root"] / "notes" / "inbox.md"
         for slug, kind, src, _ in items:
@@ -379,7 +379,7 @@ def place(source, target, items, replace=False):
             moved.append("notes/inbox.md")
         names = ", ".join(i[0] for i in items)
         committed = commit(target["root"], f"Promote from {source['name']}: {names}", *moved, *(["memory/MEMORY.md"] if index_changed else []))
-        return moved, committed
+        return moved, committed, push(target, committed)
 
 
 def cmd_promote(args):
@@ -399,11 +399,11 @@ def cmd_promote(args):
         raise BindleError("Notes are added to the inbox, never replaced; drop --replace.")
     if args.dry_run:
         return show_change(target, args.name, args.kind, src, args.description)
-    moved, committed = place(source, target, [(args.name, args.kind, src, args.description)], replace=args.replace)
+    moved, committed, pushed = place(source, target, [(args.name, args.kind, src, args.description)], replace=args.replace)
     where = f"in {target['name']}" if within else f"from {source['name']} into {target['name']}"
     print(f"{'Replaced' if args.replace else 'Promoted'} {args.kind} {args.name} {where}: {', '.join(moved)} "
           f"({'secret check' if within else 'leak check and secret check'} passed)." + ("" if committed else f" Not committed in {target['name']}; commit by hand."))
-    print(push_hint(target))
+    print(pushed)
     return 0
 
 
@@ -433,18 +433,29 @@ def remove_from(source, target, args):
             write_text(index, "".join(kept))
             paths.append("memory/MEMORY.md")
         committed = commit(target["root"], f"Remove {kind} {slug} (from a {source['name']} session)", *paths)
+        pushed = push(target, committed)
     print(f"Removed {kind} {slug} from {target['name']}: {', '.join(paths)}."
           + ("" if committed else f" Not committed in {target['name']}; commit by hand."))
-    print(push_hint(target))
+    print(pushed)
     return 0
 
 
-def push_hint(target):
-    """Sync pushes an explicit-writes bindle's commits (craft, say) when sync is on; otherwise only from a session
-    where it's writable."""
-    when = ("the next session start pushes it, since it takes explicit writes and has sync on"
-            if target["writes"] == "explicit" and target["sync"] else "sync pushes it only from a session where it's writable")
-    return f"Push {target['name']} when ready so other machines get it: git -C {quote(str(target['root']))} push ({when})."
+def push(target, committed):
+    """A promotion is a deliberate, reviewed change, so it's pushed at once when the target has sync on (decided
+    2026-12-27): waiting for a later session left other machines without it. Sync's own push does it (fetch first,
+    secret check), and it sends every unpushed commit in the target. Called while the target is locked, so
+    promotions at once don't rebase and push over each other. Returns the line to print."""
+    by_hand = f"git -C {quote(str(target['root']))} push"
+    if not committed:
+        return f"Not pushed. Once it's committed, push {target['name']} so other machines get it: {by_hand}."
+    if not target["sync"]:
+        return f"Push {target['name']} when ready so other machines get it: {by_hand} (sync is off for it, so nothing pushes it for you)."
+    log = hooks().Log(target["root"])
+    log.path = None  # said here, not in the sync log, where it would hide the last session's problems from the next start
+    hooks().push_leftovers(target["root"], log)
+    if log.lines == ["pushed"]:
+        return f"Pushed {target['name']}; other machines get it at their next session start."
+    return f"{target['name']} not pushed ({'; '.join(log.lines) or 'nothing to push'}). To push it by hand: {by_hand}."
 
 
 def show_change(target, slug, kind, src, description=""):
@@ -655,14 +666,14 @@ def cmd_collect(args):
     if args.dry_run:
         print("Dry run: nothing moved. Run it again without --dry-run to collect.")
         return 0
-    moved, target_ok = place(source, target, ready)
+    moved, target_ok, pushed = place(source, target, ready)
     names = ", ".join(it["slug"] for it in todo)
     with locked(source["root"]):
         for it in todo:
             shutil.rmtree(it["dir"])
         source_ok = commit(source["root"], f"Outbox: delivered to {target['name']}: {names}", "outbox")
     print(f"Collected into {target['name']}: " + ", ".join(moved) + f"; removed from {source['name']}'s outbox.")
-    print(push_hint(target))
+    print(pushed)
     if not (target_ok and source_ok):
         failed = [n for n, ok in ((target["name"], target_ok), (source["name"], source_ok)) if not ok]
         print(f"Not committed in {', '.join(failed)} (no git identity, or a commit hook failed). Commit by hand.")

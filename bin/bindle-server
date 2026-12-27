@@ -186,7 +186,8 @@ TOOLS = [
         "name": "promote",
         "description": (
             "Copy an approved, general draft from one bindle into another on this machine, "
-            "after checking for private terms and secrets; or remove an item from it. The only way to change "
+            "after checking for private terms and secrets; or remove an item from it. It commits the target and, "
+            "when the target has sync on, pushes it. The only way to change "
             "a bindle that's read-only here (such as craft): any file in it, including rules.md and agents. "
             "Use with the /bindle:promote skill."
         ),
