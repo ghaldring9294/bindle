@@ -2,6 +2,19 @@
 
 One entry per release; changes merged since the last one are under Unreleased. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.43.1 (2026-12-27)
+
+No `bindle upgrade` needed. The rest of what a review of the code found ([#53](https://github.com/ghaldring9294/bindle/issues/53)).
+
+- **Windows: rules and the memory index reach the session intact.** A bindle's hooks wrote their output in the machine's code page, not UTF-8: a dash arrived garbled, and an arrow or a tick made the hook fail, so the session got no rules or memory index from that bindle. The MCP server and the session check read their input the same way, so a folder or name outside ASCII was mangled.
+- **A push that is cut off is reported.** A hook gives a push a few seconds so a session never hangs. One that took longer (a slow connection, a lot to send) was logged as "offline", which nothing reports, so the commits stayed local without a word. It is now a problem the next session start shows, and `bindle sync`, `promote` and `update --push` wait up to a minute.
+- **A pull can't be cut off mid-merge.** The time limit now covers only the fetch.
+- **Promotion.** Promoting a skill onto itself with `--replace` deleted it; it is refused. `--remove` refuses a file git doesn't have, which it would have deleted for good. A memory whose description mentions another memory's file no longer loses its index line when that one is promoted or removed. A description must be one line and is checked for secrets. Replacing with exactly what is there no longer says "Not committed".
+- **`bindle update` carries on past a bindle with a newer layout** and upgrades the rest; before, it stopped for all of them.
+- **`bindle detach` from a folder the bindle isn't attached to says so**; before, it reported success and created a settings file there.
+- **Settings files.** One holding something other than a JSON object is refused with a reason, not a traceback. Files bindle writes are replaced whole, so a crash mid-write can't leave `settings.json` half-written.
+- A hook exits quietly when git isn't on its PATH.
+
 ## 0.43.0 (2026-12-27)
 
 Run `bindle upgrade` (once per bindle, or `bindle update --push`, which does every bindle), then restart Claude Code.

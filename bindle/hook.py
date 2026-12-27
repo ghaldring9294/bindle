@@ -38,6 +38,7 @@ LEAK_SHAPES = [re.compile(p) for p in [
 
 SYNCED = ("memory", "projects", "outbox", "notes")  # what sync commits by itself; everything else is committed by hand
 NETWORK_TIMEOUT = 5  # seconds per network call; a session start makes at most two, within its 20s hook
+COMMAND_NETWORK_TIMEOUT = 60  # for a command the person ran and is waiting on (core.unhurried)
 # Parts of a plugin that run code on the person's machine (hooks, servers, executables).
 CODE_PATHS = ("hooks", ".claude-plugin/plugin.json", ".mcp.json", ".lsp.json", "bin")
 
@@ -393,7 +394,11 @@ def sync_pull(root, log):
         elif (git_out(root, "rev-list", "--count", "HEAD..@{upstream}") or "0") != "0":
             log.say("couldn't catch up with the remote: " + (r.stderr.strip().splitlines() or ["no detail"])[0], problem=True)
         return
-    r = git(root, "pull", "-q", "--ff-only", network=True)
+    # The time limit covers only the fetch: cut off mid-merge, a pull would leave git's index lock and a
+    # half-updated tree behind.
+    r = git(root, "fetch", "-q", network=True)
+    if r.returncode == 0:
+        r = git(root, "merge", "-q", "--ff-only", "@{upstream}")
     if r.returncode == 0:
         return log.say("pulled")
     if unreachable(r):
@@ -522,6 +527,9 @@ def push_leftovers(root, log):
     r = push_checked(root)
     if r.returncode == 0:
         return log.say("pushed")
+    if r.returncode == 124:  # the fetch just before worked, so this isn't offline: filed as that, nobody would hear of it
+        return log.say(f"the push didn't finish within {NETWORK_TIMEOUT} seconds (a slow connection, or a lot to "
+                       f"send); commits kept local. Run bindle sync, which waits longer", problem=True)
     if unreachable(r):
         return log.say("offline or the remote is unreachable; commits kept local until next time")
     if "[rejected]" in r.stderr:  # another machine pushed between our fetch and our push
@@ -692,7 +700,13 @@ def main(argv):
         return 0
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     command = argv[1] if len(argv) > 1 else ""
-    log = Log(root, label=command)
+    try:
+        # Claude Code reads a hook's output as UTF-8; Windows would write it in the machine's code page, which
+        # garbles a dash and fails on an arrow, and the session then gets no rules or memory index at all.
+        sys.stdout.reconfigure(encoding="utf-8")
+        log = Log(root, label=command)
+    except Exception:  # git missing from the hook's PATH, say: a hook must never break a session
+        return 0
     try:
         if command == "session-start":
             # Problems the last session's end ran into (it can't show anything itself), shown before this run's.

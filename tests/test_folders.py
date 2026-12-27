@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import (  # noqa: E402
-    bindle, BindleTest, json, os, rmtree, shutil, subprocess, unittest,
+    bindle, BindleTest, json, mock, os, rmtree, shutil, subprocess, unittest,
 )
 
 
@@ -466,6 +466,31 @@ class DetachTest(BindleTest):
         self.run_cli("attach", personal, f)
         self.run_cli("detach", "personal", f)
         self.assertEqual(self.settings(f)["autoMemoryDirectory"], str(acme / "memory"))
+
+
+    # "acme is off" for a folder it was never on in, plus a new settings file there, hid a mistyped folder.
+    def test_detaching_from_a_folder_where_it_isnt_attached_says_so_and_writes_nothing(self):
+        b, f = self.make_bindle("acme"), self.folder("elsewhere")
+        code, out = self.run_cli("detach", b, f)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("isn't attached", out)
+        self.assertFalse((f / ".claude").exists())
+
+    # Settings files are the person's: one holding something other than an object is refused with a reason, not
+    # a traceback, and one being written is replaced whole, never left half-written by a crash.
+    def test_settings_are_read_as_an_object_and_replaced_whole(self):
+        core, path = bindle.core, self.tmp / "settings.json"
+        path.write_text("[]", encoding="utf-8")
+        with self.assertRaises(core.BindleError):
+            core.read_json(path)
+        path.write_text('{"mine": 1}', encoding="utf-8")
+        with mock.patch.object(core.os, "replace", side_effect=OSError("cut off")):
+            with self.assertRaises(OSError):
+                core.write_json(path, {"mine": 2})
+        self.assertEqual(path.read_text(encoding="utf-8"), '{"mine": 1}')
+        self.assertEqual([p.name for p in self.tmp.iterdir() if p.name.endswith(".tmp")], [])
+        core.write_json(path, {"mine": 2})
+        self.assertEqual(core.read_json(path), {"mine": 2})
 
 
 def registry_entries(tmp):
