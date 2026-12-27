@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import global_rules, machine
 from .promote import private_terms
-from .core import (AUDIT_HINT, BASE, WINDOWS, HOOK_OUTPUT_LIMIT, LAYOUT, MANAGED, NAME_RE, RULES_LIMIT, TEMPLATE, VERSION, FILES_VERSION, BindleError, check_folder,
+from .core import (AUDIT_HINT, BASE, unhurried, WINDOWS, HOOK_OUTPUT_LIMIT, LAYOUT, MANAGED, NAME_RE, RULES_LIMIT, TEMPLATE, VERSION, FILES_VERSION, BindleError, check_folder,
                    claude, declared_bindles, directory_marketplaces, enclosing_repo_problems,
                    exclude_from_enclosing_repo, bindles_home, domains, quote, ref, set_domain, extra_code, what_loads, find_bindle, known_bindles, register, git, git_health, name_problems, hooks, is_writable, last_sync, user_settings_path, load_bindle,
                    lock_is_exact, lock_rules, missing_bindles, plugin_id, read_json, real, secret_hits, set_lock,
@@ -257,6 +257,7 @@ def cmd_session_check(args):
     try:
         start = args.folder
         if args.hook and not start:
+            sys.stdin.reconfigure(encoding="utf-8")  # Claude Code writes UTF-8; Windows would read its own code page
             start = (json.loads(sys.stdin.read() or "{}").get("cwd")
                      or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
         start = start or Path.cwd()
@@ -500,6 +501,10 @@ def cmd_detach(args):
             if not detached:
                 raise
             return 0
+    if str(b["root"]) not in {str(d["root"]) for d in declared_bindles(settings)}:
+        if detached:
+            return 0
+        raise BindleError(f"{b['name']} isn't attached to {folder}; nothing to detach.")
     detach_from(b, folder)
 
 
@@ -559,7 +564,7 @@ def cmd_sync(args):
     if not bindles:
         print(f"No bindles are on in {folder}.")
         return 0
-    h = hooks()
+    h = unhurried()
     for b in bindles:
         # The same steps as the hooks, by hand and whether or not sync is on: commit and push the writable
         # one, push an explicit-writes one's commits, then pull every bindle that's on.
@@ -580,7 +585,7 @@ def sync_all():
         print(f"{name}: skipped, registered at {path} but nothing is there now")
     if not found:
         raise BindleError("No bindles found in ~/bindles or its registry.")
-    h = hooks()
+    h = unhurried()
     for b in sorted(found.values(), key=lambda b: b["name"]):
         print(f"{b['name']}:")
         log = h.Log(b["root"], echo=False)

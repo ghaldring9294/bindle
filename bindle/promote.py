@@ -14,7 +14,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from .core import BindleError, find_bindle, quote, ref, git, hooks, known_bindles, load_bindle, locked, read_json, real, write_json, write_text
+from .core import BindleError, unhurried, find_bindle, quote, ref, git, hooks, known_bindles, load_bindle, locked, read_json, real, write_json, write_text
 
 KINDS = {"memory": "memory", "skill": "skills", "command": "commands", "note": "notes"}
 INBOX_HEADER = "# Inbox\n\nNotes sent from other domains, oldest first. Remove each one once it's handled.\n"
@@ -218,6 +218,8 @@ def leak_hits(b, slug, description, src, allowed=(), terms=True):
     src = Path(src)
     for label, text in (("name", slug), ("description", description or "")):
         hits += [(label, t) for t in terms_in(text, terms)]
+    if hooks().looks_secret(description or ""):
+        hits.append(("description", "possible secret"))
     for f in draft_files(src):
         rel = src.name if src.is_file() else f"{src.name}/{f.relative_to(src).as_posix()}"
         hits += [(f"file name {rel}", t) for t in terms_in(rel, terms)]
@@ -240,7 +242,15 @@ def describe_hits(hits):
 
 def commit(root, message, *paths):
     git(root, "add", "-A", "--", *paths)
+    if git(root, "status", "--porcelain", "--", *paths) == "":
+        return True  # a replace with exactly what's there: it is committed already
     return git(root, "commit", "-q", "-m", message, "--", *paths) is not None
+
+
+def indexes(line, slug):
+    """True when a memory index line is the slug's own. A line that only mentions (slug.md) in its description is
+    another memory's, and replacing or removing it would drop that memory from the index."""
+    return re.match(r"\s*[-*]\s*\[[^\]]*\]\(" + re.escape(slug) + r"\.md\)", line) is not None
 
 
 def check_name(slug, kind, allowed=()):
@@ -268,6 +278,8 @@ def check_draft(b, slug, kind, src, description, verb, allowed=(), terms=True):
     """A draft is fit to leave bindle b: a valid name, the right shape for its kind, and nothing that names
     b's domain or looks like a secret."""
     check_name(slug, kind, allowed)
+    if description and ("\n" in description or "\r" in description):
+        raise BindleError("A description is one line: it becomes the item's line in the memory index.")
     if not src.exists():
         raise BindleError(f"{src} doesn't exist.")
     if kind == "file" and not src.is_file():
@@ -323,6 +335,9 @@ def place(source, target, items, replace=False):
                 continue
             out = dests[slug]
             out.parent.mkdir(parents=True, exist_ok=True)
+            if out.exists() and src.resolve() == out.resolve():
+                raise BindleError(f"{src} is already {slug} in {target['name']}: the draft and the destination are the "
+                                  f"same. Nothing to promote; commit it there if it has changed.")
             if kind == "skill":
                 if out.exists():
                     shutil.rmtree(out)  # replacing: files the new version dropped must go too
@@ -331,7 +346,7 @@ def place(source, target, items, replace=False):
                 shutil.copy2(src, out)
             if kind == "memory":
                 line = f"- [{slug}]({slug}.md) — {description or 'promoted from ' + source['name']}\n"
-                hit = next((i for i, l in enumerate(lines) if f"({slug}.md)" in l), None)
+                hit = next((i for i, l in enumerate(lines) if indexes(l, slug)), None)
                 if hit is None:
                     lines.append(line)
                     index_changed = True
@@ -391,7 +406,10 @@ def remove_from(source, target, args):
             raise BindleError(f"{target['name']} has no {kind} at {rel}; nothing removed.")
         index = target["root"] / "memory" / "MEMORY.md"
         lines = index.read_text(encoding="utf-8").splitlines(keepends=True) if kind == "memory" and index.exists() else []
-        kept = [l for l in lines if f"({slug}.md)" not in l]
+        kept = [l for l in lines if not indexes(l, slug)]
+        if not git(target["root"], "ls-files", "--", rel):
+            raise BindleError(f"{rel} isn't committed in {target['name']}, so removing it would lose it for good "
+                              f"(git history is what keeps a removed item). Commit it first, or delete it by hand.")
         if args.dry_run:
             print(f"Would remove {rel} from {target['name']}" + (" and its memory index line." if len(kept) < len(lines) else "."))
             return 0
@@ -420,7 +438,7 @@ def push(target, committed):
         return f"Push {target['name']} when ready so other machines get it: {by_hand} (sync is off for it, so nothing pushes it for you)."
     log = hooks().Log(target["root"])
     log.path = None  # said here, not in the sync log, where it would hide the last session's problems from the next start
-    hooks().push_leftovers(target["root"], log)
+    unhurried().push_leftovers(target["root"], log)
     if log.lines == ["pushed"]:
         return f"Pushed {target['name']}; other machines get it at their next session start."
     return f"{target['name']} not pushed ({'; '.join(log.lines) or 'nothing to push'}). To push it by hand: {by_hand}."
@@ -449,7 +467,7 @@ def show_change(target, slug, kind, src, description=""):
             sys.stdout.writelines(diff)
     index = target["root"] / "memory" / "MEMORY.md"
     if kind == "memory" and description and index.exists():
-        old = next((l for l in index.read_text(encoding="utf-8").splitlines() if f"({slug}.md)" in l), None)
+        old = next((l for l in index.read_text(encoding="utf-8").splitlines() if indexes(l, slug)), None)
         new = f"- [{slug}]({slug}.md) — {description}"
         if old is not None and old != new:
             changed = True

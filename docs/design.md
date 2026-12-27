@@ -158,6 +158,9 @@ Details, each from a probe (Claude Code v2.1.331, macOS):
   - A lock older than a minute was left by a run that was killed, and is taken over. The lock names its holder, and a run removes only its own: one paused past a minute (a laptop asleep) finds its lock taken over when it wakes, and must not remove the new holder's.
   - A lock that can't be made at all (a git folder this user can't write to) counts as busy, so it ends within the same wait.
 - **Never blocks a session.** Each network call gives up after a few seconds (HTTP on a stalled transfer, SSH on a slow connect, unless the repo or person sets their own SSH command), and a timeout ends git's helper processes too; a session start makes at most two (fetch and push; the pull is then a local fast-forward), within its 20-second hook.
+  - A pull is a fetch under that limit, then a local fast-forward with none: cut off mid-merge, it would leave git's index lock and a half-updated tree.
+  - A push cut off by the limit is a problem the next session start shows, not "offline": the fetch just before it worked, so the commits are stuck behind a slow push, and offline is reported nowhere. A command the person ran (`sync`, `promote`, `update --push`) waits up to a minute per network call.
+  - The hooks write UTF-8 whatever the machine's code page (Windows), since that is how Claude Code reads them.
   - Being offline (no network, DNS, a refused or timed-out connection) is normal and isn't flagged; anything else, like a rejected key or a missing repository, is a problem.
   - Session end can't show anything, so the next session start shows the problems the last session end logged, including code a rebase brought in.
   - Two sessions syncing the same bindle at once can interleave their log lines, so doctor may show the other run's problems; that's a known limit.
@@ -190,7 +193,7 @@ Promotion is the only way bindle moves material between bindles, and it has to c
    - An update to something already in the target needs `--replace`, so nothing is overwritten by accident; `--dry-run` prints the diff the person approves, and the old version stays in the target's history.
 
 **Every change to a read-only bindle goes this way** (decided 2026-11-25). An `explicit`-writes bindle is read-only in every folder, so promotion has to reach all of it, or changes slip in as direct edits.
-- `--kind file` places any file by its path in the target (`rules.md`, agents, a file in a memory subfolder), and `--remove` takes an item out, both checked and committed the same way.
+- `--kind file` places any file by its path in the target (`rules.md`, agents, a file in a memory subfolder), and `--remove` takes an item out, both checked and committed the same way. `--remove` refuses a file git doesn't have: git history is what keeps a removed item.
   - Git's folder and bindle's own files are never a destination, and a path part ending in a dot or naming a Windows device (`nul`, `con`) is refused on every OS: Windows drops the dot, so `.git./config` would be written into `.git`.
 - A general kind rather than one kind per part of a bindle, so a new part needs no new kind.
 - Promotion can store nearly anything a person's `~/.claude` could hold (decided 2026-11-27: friction is the wrong tool; intent is the point).

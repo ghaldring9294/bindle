@@ -430,6 +430,9 @@ def respond_error(msg_id, code, message):
 
 
 def main():
+    # Claude Code speaks UTF-8; Windows would read and write its own code page and garble any non-ASCII argument.
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
     for line in sys.stdin:
         line = line.strip()
         if not line:

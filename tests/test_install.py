@@ -138,6 +138,17 @@ class McpFolderTest(BindleTest):
         self.assertFalse((elsewhere / ".claude").exists(), "the server's own folder was touched")
 
 
+    # Claude Code sends UTF-8. Windows read it in the machine's code page, so a folder named café was created as
+    # cafÃ©, and a curly quote in an argument crashed the call.
+    def test_arguments_outside_ascii_arrive_as_sent(self):
+        at = self.tmp / "caf\u00e9-bindle"
+        msg = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "new", "arguments": {"name": "cafe", "at": str(at)}}}
+        sent = (json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8")  # the character itself, not a \u escape
+        out = subprocess.run([sys.executable, str(bindle.BASE / "bin" / "bindle-server")], cwd=str(self.tmp), input=sent,
+                             capture_output=True, timeout=60).stdout.decode("utf-8")
+        self.assertTrue((at / "bindle.json").exists(), out)
+
+
 class ReleaseCheckTest(BindleTest):
     """Nobody runs `git pull` in bindle unprompted, so a fix that shipped never arrives. The check must also never
     make a session wait on the network, or fetch at every start."""

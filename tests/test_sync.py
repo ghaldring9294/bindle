@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import (  # noqa: E402
-    bindle, BindleTest, git_bash, importlib, json, os, shutil, subprocess, time, unittest,
+    bindle, BindleTest, git_bash, importlib, json, mock, os, shutil, subprocess, sys, time, unittest,
 )
 
 
@@ -168,6 +168,49 @@ class ShimTest(BindleTest):
         self.assertIn("is on and writable", out.stdout, out.stderr)
         _, out = self.run_cli("doctor", self.f)
         self.assertIn("bindle upgrade acme", out)
+
+
+    # Claude Code reads a hook's output as UTF-8. Windows wrote it in the machine's code page: a dash arrived
+    # garbled, and an arrow raised an error that left the session with no rules or memory index at all.
+    def test_rules_and_memory_reach_the_session_as_utf8(self):
+        (self.b / "rules.md").write_text("Rule: prefer A \u2192 B \u2014 always \u2713\n", encoding="utf-8")
+        (self.b / "memory" / "MEMORY.md").write_text("- [fact](fact.md) \u2014 an arrow \u2192 here\n", encoding="utf-8")
+        reader = self.folder("reader")  # read-only there, so the session start prints the memory index itself
+        self.run_cli("attach", self.b, reader)
+        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(self.b), "CLAUDE_PROJECT_DIR": str(reader)}
+        env.pop("PYTHONUTF8", None); env.pop("PYTHONIOENCODING", None)
+        for command, expected in (("rules", "A \u2192 B \u2014 always \u2713"), ("session-start", "\u2014 an arrow \u2192 here")):
+            out = subprocess.run([git_bash(), (self.b / "hooks/run").as_posix(), command], env=env, capture_output=True)
+            self.assertIn(expected, out.stdout.decode("utf-8"), out.stderr)
+
+    # A hook must never break a session: without git on its PATH it has nothing to do, and a traceback with a
+    # failing exit code would show as a hook error at every session start.
+    def test_the_hook_exits_0_when_git_isnt_on_its_path(self):
+        env = {k: v for k, v in os.environ.items() if k.upper() not in ("PATH",)}
+        env.update({"PATH": str(self.tmp), "CLAUDE_PLUGIN_ROOT": str(self.b), "CLAUDE_PROJECT_DIR": str(self.f)})
+        out = subprocess.run([sys.executable, str(bindle.BASE / "bin" / "bindle-hook"), "session-start"], env=env, capture_output=True, text=True)
+        self.assertEqual((out.returncode, out.stderr), (0, ""))
+
+    # A push cut off by the hook's time limit was logged as "offline", which nobody is told about: the commits
+    # never left and nothing said so. The fetch just before it worked, so it's a slow push, and a problem.
+    def test_a_push_cut_off_by_the_time_limit_is_a_problem_not_offline(self):
+        h = bindle.core.hooks()
+        remote = self.tmp / "acme.git"
+        subprocess.run(["git", "clone", "-q", "--bare", str(self.b), str(remote)], check=True)
+        bindle.git(self.b, "remote", "add", "origin", str(remote))
+        bindle.git(self.b, "push", "-q", "-u", "origin", "HEAD")
+        hook = remote / "hooks" / "pre-receive"
+        with open(hook, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("#!/bin/sh\nsleep 20\n")
+        os.chmod(hook, 0o755)
+        (self.b / "notes" / "n.md").write_text("a note\n", encoding="utf-8")
+        bindle.git(self.b, "add", "-A"); bindle.git(self.b, "commit", "-qm", "a note")
+        log = h.Log(self.b)
+        with mock.patch.object(h, "NETWORK_TIMEOUT", 4):
+            h.push_leftovers(self.b, log)
+        self.assertIn("didn't finish within 4 seconds", " ".join(log.lines))
+        self.assertTrue(h.last_run_problems(self.b), log.lines)
+        self.assertEqual(bindle.core.unhurried().NETWORK_TIMEOUT, h.COMMAND_NETWORK_TIMEOUT)  # what bindle sync waits
 
 
 class MemoryHookTest(BindleTest):

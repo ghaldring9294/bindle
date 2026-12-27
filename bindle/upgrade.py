@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .core import (BASE, FILES_VERSION, version_tuple, from_newer_bindle, hooks, LAYOUT, MANAGED, OBSOLETE, TEMPLATE, VERSION, BindleError, declared_bindles, find_bindle, git, known_bindles, load_bindle, locked,
+from .core import (BASE, FILES_VERSION, unhurried, version_tuple, from_newer_bindle, hooks, LAYOUT, MANAGED, OBSOLETE, TEMPLATE, VERSION, BindleError, declared_bindles, find_bindle, git, known_bindles, load_bindle, locked,
                    claude, read_json, real, settings_path, user_settings_path, write_json, write_text)
 
 # A bindle's .gitignore and .gitattributes are its own, so upgrade only appends template lines they lack.
@@ -79,7 +79,12 @@ def cmd_upgrade(args):
     for b in bindles:
         layout = b["layout"] if isinstance(b["layout"], int) else 0
         if layout > LAYOUT:
-            raise BindleError(f"{b['name']} has layout {layout}, newer than this bindle ({LAYOUT}). Run bindle update.")
+            message = f"{b['name']} has layout {layout}, newer than this bindle ({LAYOUT}). Run bindle update."
+            if not args.all:
+                raise BindleError(message)
+            print(f"{b['name']}: skipped; {message}")
+            skipped.append(b["name"])
+            continue
         if from_newer_bindle(b):
             message = (f"{b['name']}'s files are from bindle {b['files_from']}, newer than this copy ({VERSION}); "
                        f"upgrading would put old hooks back. Run bindle update.")
@@ -241,7 +246,7 @@ def cmd_update(args):
             # out with every other unpushed commit in the bindle, and a bare `git push` would send those unchecked.
             log = h.Log(b["root"])
             log.path = None  # said here, not in the sync log
-            h.synced(b["root"], log, h.push_leftovers, wait=h.LOCK_WAIT)
+            unhurried().synced(b["root"], log, h.push_leftovers, wait=h.LOCK_WAIT)
             if log.lines == ["pushed"]:
                 print(f"{b['name']}: pushed")
             else:

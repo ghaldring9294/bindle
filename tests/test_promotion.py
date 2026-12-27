@@ -550,6 +550,55 @@ class PromotionTest(BindleTest):
         self.assertEqual((self.personal / "memory/small-prs.md").read_text(encoding="utf-8"), "mine\n")
 
 
+    # Replacing a skill starts by deleting the one in the target; when the draft IS that folder (an edit made in
+    # place), that deleted the draft, edits and all, and then failed.
+    def test_promoting_a_skill_onto_itself_is_refused_and_keeps_it(self):
+        skill = self.personal / "skills" / "review"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("---\nname: review\ndescription: d\n---\nAn edit in place.\n", encoding="utf-8")
+        code, out = self.run_cli("promote", self.personal, skill, "--into", self.personal, "--kind", "skill", "--name", "review", "--replace")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("An edit in place.", (skill / "SKILL.md").read_text(encoding="utf-8"))
+
+    # --remove relies on git history to keep what it takes out; a file that was never committed has none.
+    def test_remove_refuses_an_item_git_doesnt_have(self):
+        (self.personal / "memory" / "scratch.md").write_text("only here\n", encoding="utf-8")
+        code, out = self.run_cli("promote", self.acme, "--into", self.personal, "--remove", "--name", "scratch")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("isn't committed", out)
+        self.assertTrue((self.personal / "memory" / "scratch.md").exists())
+
+    # "Not committed; commit by hand" sent people looking for a problem when there was nothing to commit.
+    def test_replacing_with_exactly_whats_there_isnt_reported_as_uncommitted(self):
+        promote = lambda *extra: self.run_cli("promote", self.acme, self.draft, "--into", self.personal, "--name", "small-prs", *extra)
+        self.assertEqual(promote()[0], 0)
+        code, out = promote("--replace")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("Not committed", out)
+
+    # An index line is found by its own link. Found by "(slug.md)" anywhere in the line, a memory whose
+    # description mentions another one lost its line when that one was promoted, and again when it was removed.
+    def test_a_memory_that_mentions_another_keeps_its_own_index_line(self):
+        promote = lambda name, *extra: self.run_cli("promote", self.acme, self.draft, "--into", self.personal, "--name", name, *extra)
+        self.assertEqual(promote("aa", "--description", "pairs with (bb.md)")[0], 0)
+        self.assertEqual(promote("bb", "--description", "second")[0], 0)
+        index = lambda: (self.personal / "memory/MEMORY.md").read_text(encoding="utf-8")
+        self.assertIn("- [aa](aa.md) \u2014 pairs with (bb.md)", index())
+        self.assertIn("- [bb](bb.md) \u2014 second", index())
+        self.assertEqual(self.run_cli("promote", self.acme, "--into", self.personal, "--remove", "--name", "bb")[0], 0)
+        self.assertIn("- [aa](aa.md) \u2014 pairs with (bb.md)", index())
+        self.assertNotIn("[bb]", index())
+
+    # The description becomes a line in the target's memory index, so it leaves the domain like the draft does: a
+    # line break would add lines of its own to the index, and a key in it would be committed and pushed.
+    def test_a_description_is_one_line_and_checked_for_secrets(self):
+        for description, said in (("first\n- [x](x.md) \u2014 smuggled", "one line"), ("token = abcdefghijklmnop1234", "possible secret")):
+            code, out = self.run_cli("promote", self.acme, self.draft, "--into", self.personal, "--name", "small-prs", "--description", description)
+            self.assertNotEqual(code, 0, out)
+            self.assertIn(said, out)
+        self.assertFalse((self.personal / "memory/small-prs.md").exists())
+
+
 class PromotionPushTest(BindleTest):
     """A promotion is a deliberate, reviewed change, so it's pushed at once when the target has sync on. Before
     0.43, it waited for a later session (the next start for craft, a session where the target is writable for any

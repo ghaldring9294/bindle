@@ -111,6 +111,21 @@ class UpgradeTest(BindleTest):
             self.assertEqual((b / "hooks/run").read_bytes(), (bindle.TEMPLATE / "hooks/run").read_bytes())
 
 
+    # One bindle last laid out by a newer bindle stopped `update` for every bindle, before the Claude Code side
+    # was refreshed; like one whose files are from a newer bindle, it is skipped and the rest go on.
+    def test_a_bindle_with_a_newer_layout_is_skipped_and_the_rest_are_upgraded(self):
+        newer, drifted = self.make_bindle("aaa"), self.make_bindle("zzz")
+        meta = json.loads((newer / "bindle.json").read_text(encoding="utf-8"))
+        (newer / "bindle.json").write_text(json.dumps({**meta, "layout": bindle.core.LAYOUT + 1}), encoding="utf-8")
+        with open(drifted / "hooks/run", "a", encoding="utf-8") as fh:
+            fh.write("# drifted\n")
+        code, out = self.run_cli("upgrade", "--all")
+        self.assertEqual(code, 1, out)
+        self.assertIn("aaa: skipped", out)
+        self.assertEqual((drifted / "hooks/run").read_bytes(), (bindle.TEMPLATE / "hooks/run").read_bytes())
+        self.assertNotEqual(self.run_cli("upgrade", newer)[0], 0)  # asked for by name, it still refuses
+
+
 class UpgradeKeepsDeletionsTest(BindleTest):
     # Someone who deleted rules.md or a README they didn't want shouldn't find it back after every upgrade.
     def test_a_template_file_deleted_on_purpose_stays_deleted(self):

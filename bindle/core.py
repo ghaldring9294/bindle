@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path, PureWindowsPath
@@ -62,9 +63,12 @@ def read_json(path):
     if not path.exists():
         return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8") or "{}")
+        data = json.loads(path.read_text(encoding="utf-8") or "{}")
     except json.JSONDecodeError as e:
         raise BindleError(f"{path} isn't valid JSON ({e}); fix it by hand first.")
+    if not isinstance(data, dict):
+        raise BindleError(f"{path} should hold a JSON object ({{...}}), not {type(data).__name__}; fix it by hand first.")
+    return data
 
 
 def write_text(path, text, mode="w"):
@@ -77,7 +81,16 @@ def write_text(path, text, mode="w"):
 def write_json(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_text(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    # Beside the file, then moved into place: cut off mid-write, the person's settings.json would be left half-written.
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        write_text(tmp, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        if path.exists():
+            shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
 
 
 def real(path):
@@ -123,6 +136,14 @@ def files_version():
 
 
 FILES_VERSION = files_version()
+
+
+def unhurried():
+    """The hook code, with the time limit of a command the person ran and is waiting on. A hook gives a network
+    call a few seconds so a session never hangs; kept for a command, a large push would never get out."""
+    h = hooks()
+    h.NETWORK_TIMEOUT = h.COMMAND_NETWORK_TIMEOUT
+    return h
 
 
 def from_newer_bindle(b):
