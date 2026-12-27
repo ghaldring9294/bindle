@@ -284,5 +284,5 @@ def refresh_claude_setup():
     except BindleError as e:
         print(f"machine line not updated: {e}")
     if not machine.name():
-        print(f"This machine has no name yet, so sessions don't know which machine they're on: bindle machine {machine.suggest_name()}")
+        print(f"This machine has no name yet, so sessions don't know which machine they're on: {machine.set_command()}")
     return ok
