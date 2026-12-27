@@ -155,6 +155,12 @@ def build_parser():
 
 
 def main(argv=None):
+    # Output that isn't going to a terminal (a pipe, Claude Code's shell) is UTF-8. Windows would write it in the
+    # machine's code page and fail on any character outside it, such as the tick in Claude Code's own output,
+    # which `update` relays: the command then stopped halfway with a traceback.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8")
     parser = build_parser()
     if not (sys.argv[1:] if argv is None else argv):
         parser.print_help()  # bare `bindle` shows every command rather than an error
