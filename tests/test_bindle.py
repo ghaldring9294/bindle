@@ -83,6 +83,13 @@ class BindleTest(unittest.TestCase):
     def settings(self, folder):
         return json.loads((folder / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
 
+    def run_bindle_hook(self, b, folder, command, env=None):
+        """Runs a bindle's hook the way a session does: bash on its hooks/run, which finds bindle through
+        bindle.path in the bindles folder (here, this repo) and runs bin/bindle-hook."""
+        bindle.core.write_bindle_path(always=True)
+        env = {**(os.environ if env is None else env), "CLAUDE_PLUGIN_ROOT": str(b), "CLAUDE_PROJECT_DIR": str(folder)}
+        return subprocess.run([git_bash(), (Path(b) / "hooks/run").as_posix(), command], env=env, capture_output=True, text=True)
+
     def claude_calls(self):
         return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
 
@@ -104,7 +111,7 @@ class NewTest(BindleTest):
         b = self.make_bindle("acme")
         for rel in bindle.MANAGED:
             self.assertEqual((b / rel).read_bytes(), (bindle.TEMPLATE / rel).read_bytes(), rel)
-        self.assertTrue(os.access(b / "hooks/bindle_hook.py", os.X_OK))
+        self.assertTrue(os.access(b / "hooks/run", os.X_OK))
 
     def test_commits_but_never_sets_a_remote(self):
         b = self.make_bindle("acme")
@@ -360,8 +367,7 @@ class RulesTest(BindleTest):
     """Plugins can't carry a CLAUDE.md, so each bindle's rules reach the session through its own hook."""
 
     def run_rules(self, b, folder):
-        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(b), "CLAUDE_PROJECT_DIR": str(folder)}
-        return subprocess.run([sys.executable, str(b / "hooks/bindle_hook.py"), "rules"], env=env, capture_output=True, text=True).stdout
+        return self.run_bindle_hook(b, folder, "rules").stdout
 
     def test_rules_load_whether_the_bindle_is_writable_or_read_only(self):
         acme, personal, f = self.make_bindle("acme"), self.make_bindle("personal"), self.folder()
@@ -561,11 +567,11 @@ class DoctorTest(BindleTest):
     def test_flags_a_hook_that_drifted_from_the_template(self):
         b, f = self.make_bindle("acme"), self.folder()
         self.run_cli("attach", b, f)
-        with open(b / "hooks/bindle_hook.py", "a", encoding="utf-8") as h:
+        with open(b / "hooks/run", "a", encoding="utf-8") as h:
             h.write("# local edit\n")
         code, out = self.run_cli("doctor", f)
         self.assertEqual(code, 1)
-        self.assertIn("bindle_hook.py differs", out)
+        self.assertIn("hooks/run differs", out)
         self.assertIn("bindle upgrade acme", out)  # by name: attach registered it
         self.assertNotIn("&& git -C", out)
 
@@ -1273,14 +1279,14 @@ class UpgradeTest(BindleTest):
     def test_brings_a_drifted_or_old_bindle_up_to_date_and_commits(self):
         b, f = self.make_bindle("acme"), self.folder()
         self.run_cli("attach", b, f)
-        (b / "hooks/bindle_hook.py").write_text("# old\n", encoding="utf-8")
+        (b / "hooks/run").write_text("# old\n", encoding="utf-8")
         (b / "hooks/lib.sh").write_text("# obsolete\n", encoding="utf-8")
         (b / "AGENTS.md").unlink()  # made before AGENTS.md existed: never in its history
         bindle.git(b, "add", "-A")
         bindle.git(b, "commit", "-q", "--amend", "-m", "an old bindle")
         self.assertEqual(bindle.git(b, "rev-list", "--count", "HEAD"), "1")
         self.assertEqual(self.run_cli("upgrade", b)[0], 0)
-        self.assertEqual((b / "hooks/bindle_hook.py").read_bytes(), (bindle.TEMPLATE / "hooks/bindle_hook.py").read_bytes())
+        self.assertEqual((b / "hooks/run").read_bytes(), (bindle.TEMPLATE / "hooks/run").read_bytes())
         self.assertFalse((b / "hooks/lib.sh").exists())
         self.assertIn("acme bindle", (b / "AGENTS.md").read_text(encoding="utf-8"))
         self.assertEqual(bindle.git(b, "status", "--porcelain"), "")
@@ -1291,20 +1297,20 @@ class UpgradeTest(BindleTest):
         b = self.make_bindle("acme")
         (b / "README.md").write_text("my readme\n", encoding="utf-8")
         (b / "memory/fact.md").write_text("unsaved\n", encoding="utf-8")
-        (b / "hooks/bindle_hook.py").write_text("# old\n", encoding="utf-8")
+        (b / "hooks/run").write_text("# old\n", encoding="utf-8")
         self.run_cli("upgrade", b)
         self.assertEqual((b / "README.md").read_text(encoding="utf-8"), "my readme\n")
         status = bindle.git(b, "status", "--porcelain")
         self.assertIn("README.md", status)
         self.assertIn("memory/fact.md", status)
-        self.assertNotIn("bindle_hook.py", status)
+        self.assertNotIn("hooks/run", status)
 
     def test_dry_run_changes_nothing(self):
         b = self.make_bindle("acme")
-        (b / "hooks/bindle_hook.py").write_text("# old\n", encoding="utf-8")
+        (b / "hooks/run").write_text("# old\n", encoding="utf-8")
         code, out = self.run_cli("upgrade", b, "--dry-run")
-        self.assertIn("update hooks/bindle_hook.py", out)
-        self.assertEqual((b / "hooks/bindle_hook.py").read_text(encoding="utf-8"), "# old\n")
+        self.assertIn("update hooks/run", out)
+        self.assertEqual((b / "hooks/run").read_text(encoding="utf-8"), "# old\n")
 
     def test_an_up_to_date_bindle_gets_no_commit(self):
         b = self.make_bindle("acme")
@@ -1330,7 +1336,7 @@ class UpgradeTest(BindleTest):
         bindle.git(b, "remote", "add", "origin", str(remote)); bindle.git(b, "fetch", "-q", "origin")
         bindle.git(b, "branch", "-q", "-u", "origin/" + bindle.git(b, "rev-parse", "--abbrev-ref", "HEAD"))
         self.run_cli("attach", b, f)
-        (b / "hooks/bindle_hook.py").write_text("# old\n", encoding="utf-8")
+        (b / "hooks/run").write_text("# old\n", encoding="utf-8")
         (b / "hooks/hooks.json").write_text("{}\n", encoding="utf-8")
         _, out = self.run_cli("doctor", f)
         self.assertIn(f"bindle upgrade craft && git -C {bindle.commands.quote(b)} push", out)
@@ -1341,7 +1347,7 @@ class UpgradeTest(BindleTest):
         self.run_cli("attach", acme, f, "--writable")
         self.run_cli("attach", personal, f)
         for b in (acme, personal):
-            (b / "hooks/bindle_hook.py").write_text("# old\n", encoding="utf-8")
+            (b / "hooks/run").write_text("# old\n", encoding="utf-8")
         cwd = os.getcwd()
         os.chdir(f)
         try:
@@ -1349,7 +1355,7 @@ class UpgradeTest(BindleTest):
         finally:
             os.chdir(cwd)
         for b in (acme, personal):
-            self.assertEqual((b / "hooks/bindle_hook.py").read_bytes(), (bindle.TEMPLATE / "hooks/bindle_hook.py").read_bytes())
+            self.assertEqual((b / "hooks/run").read_bytes(), (bindle.TEMPLATE / "hooks/run").read_bytes())
 
 
 class UpgradeKeepsDeletionsTest(BindleTest):
@@ -1370,12 +1376,12 @@ class UpgradeAllTest(BindleTest):
         self.run_cli("new", "craft", "--at", self.tmp / "bindles" / "craft")
         self.run_cli("new", "acme", "--at", self.tmp / "acme" / ".bindle")
         for root in (self.tmp / "bindles" / "craft", self.tmp / "acme" / ".bindle"):
-            with open(root / "hooks/bindle_hook.py", "a", encoding="utf-8") as h:
+            with open(root / "hooks/run", "a", encoding="utf-8") as h:
                 h.write("# stale\n")
         code, out = self.run_cli("upgrade", "--all")
         self.assertEqual(code, 0, out)
         for root in (self.tmp / "bindles" / "craft", self.tmp / "acme" / ".bindle"):
-            self.assertNotIn("# stale", (root / "hooks/bindle_hook.py").read_text(encoding="utf-8"))
+            self.assertNotIn("# stale", (root / "hooks/run").read_text(encoding="utf-8"))
 
     def test_all_and_a_path_together_is_refused(self):
         self.assertEqual(self.run_cli("upgrade", "--all", self.tmp)[0], 1)
@@ -2134,8 +2140,7 @@ class ReviewRegressionTest(BindleTest):
     """Each test reproduces a finding from the 2026-11-21 independent review."""
 
     def hook(self, b, folder, command):
-        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(b), "CLAUDE_PROJECT_DIR": str(folder)}
-        return subprocess.run([sys.executable, str(b / "hooks/bindle_hook.py"), command], env=env, capture_output=True, text=True)
+        return self.run_bindle_hook(b, folder, command)
 
     def with_remote(self, b):
         remote = self.tmp / f"{b.name}.git"
@@ -2371,7 +2376,7 @@ class ReviewRegressionTest(BindleTest):
         f = self.folder()
         self.run_cli("attach", b, f)
         (self.tmp / "bindles" / "registry.json").unlink()
-        (b / "hooks/bindle_hook.py").write_text("# old\n", encoding="utf-8")
+        (b / "hooks/run").write_text("# old\n", encoding="utf-8")
         _, out = self.run_cli("doctor", f)
         self.assertIn(f"bindle upgrade {bindle.commands.quote(b)}", out)
 
@@ -2404,13 +2409,103 @@ class PortabilityTest(BindleTest):
         self.assertEqual(bindle.core.rule_path("/Users/me/bindle"), "/Users/me/bindle")
         self.assertEqual(bindle.core.lock_rules("D:/x"), ["Edit(//d/x/**)"])
 
-    # The hook command finds a working Python itself, since `python3` may be missing or a stub on Windows.
-    def test_the_launcher_runs_the_hook(self):
-        b, f = self.make_bindle("acme"), self.folder()
-        self.run_cli("attach", b, f, "--writable")
-        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(b), "CLAUDE_PROJECT_DIR": str(f)}
-        out = subprocess.run([git_bash(), str(b / "hooks/run"), "session-start"], env=env, capture_output=True, text=True)
+
+# What every bindle carried before the hook code moved into bindle: its own bindle_hook.py, and a run that starts it.
+OLD_RUN = """#!/usr/bin/env bash
+here="$(cd "$(dirname "$0")" && pwd)"
+for py in python3 python "py -3"; do
+  if $py -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
+    exec $py "$here/bindle_hook.py" "$@"
+  fi
+done
+exit 0
+"""
+
+
+class ShimTest(BindleTest):
+    """A bindle carries only hooks/run, which finds bindle on this machine (bindle.path in the bindles folder) and
+    runs its hook code. So a new bindle release reaches every bindle without `bindle upgrade` in each."""
+
+    def setUp(self):
+        super().setUp()
+        self.b, self.f = self.make_bindle("acme"), self.folder()
+        self.run_cli("attach", self.b, self.f, "--writable")
+        self.path_file = self.tmp / "bindles" / "bindle.path"
+
+    def shim(self, command="session-start"):
+        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(self.b), "CLAUDE_PROJECT_DIR": str(self.f)}
+        return subprocess.run([git_bash(), (self.b / "hooks/run").as_posix(), command], env=env, capture_output=True, text=True)
+
+    def make_old(self):
+        """Turns the bindle into one made before the shim: its own copy of the hook code, and the old run."""
+        shutil.copy(bindle.BASE / "bindle" / "hook.py", self.b / "hooks/bindle_hook.py")
+        with open(self.b / "hooks/run", "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(OLD_RUN)
+        bindle.git(self.b, "add", "-A"); bindle.git(self.b, "commit", "-qm", "an old bindle")
+
+    # If the shim can't find bindle or a working Python (`python3` may be missing or a stub on Windows), no
+    # bindle's hooks run: no sync, no rules, no memory index, in every session.
+    def test_the_shim_runs_the_installed_bindles_hook(self):
+        self.assertEqual(self.path_file.read_text(encoding="utf-8"), bindle.BASE.as_posix() + "\n")
+        out = self.shim()
         self.assertIn("is on and writable", out.stdout, out.stderr)
+
+    # On a machine where bindle isn't installed (or its folder moved), a failing hook would put an error in every
+    # session, and a silent one would leave the person wondering why memories stopped syncing.
+    def test_the_shim_says_so_and_exits_0_when_bindle_isnt_found(self):
+        self.path_file.unlink()
+        for case in ("missing", "stale"):
+            out = self.shim()
+            self.assertEqual(out.returncode, 0, case)
+            self.assertEqual(out.stdout, "", case)
+            self.assertIn("didn't run, because bindle wasn't found on this machine", out.stderr, case)
+            self.assertIn("install or update bindle's plugin", out.stderr, case)
+            self.path_file.write_text((self.tmp / "gone").as_posix() + "\n", encoding="utf-8")
+
+    # A bindle that kept its old copy of the hook code would run that copy forever, missing every later fix;
+    # one upgrade must swap it for the shim.
+    def test_upgrade_removes_an_old_bindles_hook_copy_and_installs_the_shim(self):
+        self.make_old()
+        code, out = self.run_cli("upgrade", self.b)
+        self.assertEqual(code, 0, out)
+        self.assertIn("remove hooks/bindle_hook.py", out)
+        self.assertFalse((self.b / "hooks/bindle_hook.py").exists())
+        self.assertEqual((self.b / "hooks/run").read_bytes(), (bindle.TEMPLATE / "hooks/run").read_bytes())
+        self.assertEqual(bindle.git(self.b, "status", "--porcelain"), "")  # committed, so sync carries it to other machines
+        self.assertIn("is on and writable", self.shim().stdout)
+
+    # Someone working on bindle runs its CLI from a clone. If that repointed bindle.path, every bindle's hooks would
+    # run the half-finished clone; only the installed copy (the session check) may say where bindle is.
+    def test_only_the_installed_copy_repoints_a_valid_bindle_path(self):
+        installed = self.tmp / "installed-bindle"
+        installed.mkdir()
+        self.path_file.write_text(installed.as_posix() + "\n", encoding="utf-8")
+        self.run_cli("list")
+        self.run_cli("doctor", self.f)
+        self.assertEqual(self.path_file.read_text(encoding="utf-8"), installed.as_posix() + "\n")
+        self.run_cli("session-check", self.f, "--hook")
+        self.assertEqual(self.path_file.read_text(encoding="utf-8"), bindle.BASE.as_posix() + "\n")
+
+    # After the plugin updates, its old folder is deleted: a bindle.path left naming it would stop every hook
+    # until the next session check, so any command repairs it.
+    def test_any_command_repairs_a_missing_or_stale_bindle_path(self):
+        for content in (None, (self.tmp / "gone").as_posix() + "\n"):
+            if content is None:
+                self.path_file.unlink()
+            else:
+                self.path_file.write_text(content, encoding="utf-8")
+            self.run_cli("list")
+            self.assertEqual(self.path_file.read_text(encoding="utf-8"), bindle.BASE.as_posix() + "\n")
+
+    # Bindles are upgraded one at a time, and some sit on other machines for weeks: until then, a bindle with its
+    # own copy of the hook code must keep loading and syncing, even where bindle.path doesn't exist.
+    def test_a_bindle_not_yet_upgraded_still_works(self):
+        self.make_old()
+        self.path_file.unlink()
+        out = self.shim()
+        self.assertIn("is on and writable", out.stdout, out.stderr)
+        _, out = self.run_cli("doctor", self.f)
+        self.assertIn("bindle upgrade acme", out)
 
 
 class TrustTest(BindleTest):
@@ -2468,9 +2563,7 @@ class TrustTest(BindleTest):
         bindle.git(other, "add", "-A"); bindle.git(other, "commit", "-qm", "new hook"); bindle.git(other, "push", "-q")
         f = self.folder()
         self.run_cli("attach", b, f)
-        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(b), "CLAUDE_PROJECT_DIR": str(f)}
-        out = json.loads(subprocess.run([sys.executable, str(b / "hooks/bindle_hook.py"), "session-start"], env=env,
-                                        capture_output=True, text=True).stdout)
+        out = json.loads(self.run_bindle_hook(b, f, "session-start").stdout)
         # The person must see it, not just Claude, which may never mention it.
         self.assertIn("pulled changes to code that runs on this machine (hooks/new.sh)", out["systemMessage"])
         # Several commits can arrive in one pull; reviewing only the newest would hide the others.
@@ -2482,8 +2575,7 @@ class MemoryHookTest(BindleTest):
     """Runs the real hook script: it decides whether a session sees this bindle's memory twice."""
 
     def run_hook(self, b, folder):
-        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(b), "CLAUDE_PROJECT_DIR": str(folder)}
-        return subprocess.run([sys.executable, str(b / "hooks/bindle_hook.py"), "session-start"], env=env, capture_output=True, text=True).stdout
+        return self.run_bindle_hook(b, folder, "session-start").stdout
 
     def test_prints_the_index_where_the_bindle_is_read_only(self):
         b, f = self.make_bindle("personal"), self.folder()
@@ -2624,9 +2716,7 @@ class SyncTest(BindleTest):
         return bindle.git(repo, "rev-parse", "--abbrev-ref", "HEAD")
 
     def hook(self, bindle_root, folder, script):
-        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(bindle_root), "CLAUDE_PROJECT_DIR": str(folder)}
-        return subprocess.run([sys.executable, str(bindle_root / "hooks/bindle_hook.py"), script.replace(".sh", "")],
-                              env=env, capture_output=True, text=True)
+        return self.run_bindle_hook(bindle_root, folder, script.replace(".sh", ""))
 
     # The point of sync: a memory saved on one machine is there at the next session on the other.
     def test_a_memory_saved_on_one_machine_reaches_the_other(self):
@@ -2842,7 +2932,7 @@ class SyncTest(BindleTest):
 
     # The hook's own pattern list once looked like a credential, so every upgrade blocked all memory sync.
     def test_an_upgrade_then_a_session_end_still_pushes_memories(self):
-        (self.laptop / "hooks/bindle_hook.py").write_text("# an older hook\n", encoding="utf-8")
+        (self.laptop / "hooks/run").write_text("# an older hook\n", encoding="utf-8")
         bindle.git(self.laptop, "commit", "-qam", "older hook"); bindle.git(self.laptop, "push", "-q")
         self.run_cli("upgrade", self.laptop)
         (self.laptop / "memory/fact.md").write_text("x\n", encoding="utf-8")
@@ -2919,7 +3009,7 @@ class SyncTest(BindleTest):
     # A hook error once started a fresh log run, hiding that run's earlier problems from doctor.
     def test_a_hook_error_is_reported_in_its_own_run(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("hook_under_test", self.laptop / "hooks/bindle_hook.py")
+        spec = importlib.util.spec_from_file_location("hook_under_test", bindle.BASE / "bindle" / "hook.py")
         hook = importlib.util.module_from_spec(spec); spec.loader.exec_module(hook)
         def broken(root, log):
             log.say("first step failed", problem=True)
@@ -2967,8 +3057,7 @@ class SyncTest(BindleTest):
         subprocess.run(["git", "-C", str(self.laptop), "remote", "set-url", "origin", "ssh://nobody@127.0.0.1/remote.git"], check=True)
         (self.laptop / "memory/fact.md").write_text("x\n", encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if k != "GIT_SSH_COMMAND"}
-        subprocess.run([sys.executable, str(self.laptop / "hooks/bindle_hook.py"), "session-end"], capture_output=True,
-                       env={**env, "CLAUDE_PLUGIN_ROOT": str(self.laptop), "CLAUDE_PROJECT_DIR": str(self.laptop_folder)})
+        self.run_bindle_hook(self.laptop, self.laptop_folder, "session-end", env=env)
         self.assertTrue(marker.exists())
 
     # The outbox syncs too, so items prepared on one machine can be collected on another.
@@ -3093,9 +3182,7 @@ class GlobalRulesTest(BindleTest):
         return bindle.core.hooks().global_roots(bindle.core.hooks().decode_text(self.md.read_bytes())[0])
 
     def run_rules(self, b, folder):
-        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(b), "CLAUDE_PROJECT_DIR": str(folder)}
-        return subprocess.run([sys.executable, str(b / "hooks/bindle_hook.py"), "rules"], env=env,
-                              capture_output=True, text=True).stdout
+        return self.run_bindle_hook(b, folder, "rules").stdout
 
     def user_settings(self):
         return json.loads((self.tmp / "claude-config" / "settings.json").read_text(encoding="utf-8"))
@@ -3274,9 +3361,7 @@ class GlobalRulesTest(BindleTest):
         f = self.folder()
         (self.craft / "memory" / "MEMORY.md").write_text("- [small-prs](small-prs.md) — keep PRs small\n", encoding="utf-8")
         self.run_cli("attach", "craft", f)
-        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(self.craft), "CLAUDE_PROJECT_DIR": str(f)}
-        start = lambda: subprocess.run([sys.executable, str(self.craft / "hooks/bindle_hook.py"), "session-start"],
-                                       env=env, capture_output=True, text=True).stdout
+        start = lambda: self.run_bindle_hook(self.craft, f, "session-start").stdout
         self.assertIn("keep PRs small", start())
         self.run_cli("global", "craft")
         self.assertNotIn("keep PRs small", start())
@@ -3532,9 +3617,7 @@ class GlobalSyncTest(BindleTest):
         self.run_cli("attach", "craft", self.elsewhere)
         (self.craft / "rules.md").write_text("Promoted rule.\n", encoding="utf-8")
         bindle.git(self.craft, "commit", "-qam", "promoted")
-        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(self.craft), "CLAUDE_PROJECT_DIR": str(self.elsewhere)}
-        subprocess.run([sys.executable, str(self.craft / "hooks/bindle_hook.py"), "session-start"], env=env,
-                       capture_output=True, text=True)
+        self.run_bindle_hook(self.craft, self.elsewhere, "session-start")
         self.assertEqual(bindle.git(self.remote, "rev-parse", "HEAD"), bindle.git(self.craft, "rev-parse", "HEAD"))
 
     # Where it's attached, its own hook pulls it in the same session; two pulls at once would fight over git's lock.

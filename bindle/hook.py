@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Hooks for a bindle, and the one implementation of the logic the bindle CLI shares with them.
 
-Managed by bindle: copied byte for byte into every bindle (`bindle doctor` flags a copy that differs).
-Claude Code runs it as `bindle_hook.py session-start|rules|session-end` with CLAUDE_PLUGIN_ROOT set to
+It lives only here, in bindle. A bindle's `hooks/run` finds this copy of bindle (through bindle.path in the
+bindles folder) and runs `bin/bindle-hook session-start|rules|session-end`, with CLAUDE_PLUGIN_ROOT set to
 the bindle's folder and CLAUDE_PROJECT_DIR set to the folder the session started in. Standard library
 only, Python 3.9+. A hook must never fail or block a session, so every entry point swallows errors.
 """
@@ -614,7 +614,9 @@ def rules_text(root):
 # ---------- entry point ----------
 
 def main(argv):
-    root = os.environ.get("CLAUDE_PLUGIN_ROOT") or str(Path(__file__).resolve().parent.parent)
+    root = os.environ.get("CLAUDE_PLUGIN_ROOT")
+    if not root:  # Claude Code sets it to the bindle whose hook this is
+        return 0
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     command = argv[1] if len(argv) > 1 else ""
     log = Log(root, label=command)

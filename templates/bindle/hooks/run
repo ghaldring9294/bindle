@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Runs bindle_hook.py with the first working Python 3.9+. On Windows, `python3` is often a Microsoft Store stub
-# and the real interpreter is `python` or `py`; Claude Code runs hooks in Git Bash there, which git brings.
+# Runs this bindle's hooks with the bindle installed on this machine. The code lives in bindle, not here:
+# bindle.path, in the bindles folder, names bindle's own folder, and bindle keeps it current.
 # Managed by bindle: `bindle doctor` flags a copy that differs from the base template.
-here="$(cd "$(dirname "$0")" && pwd)"
-for py in python3 python "py -3"; do
-  if $py -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
-    exec $py "$here/bindle_hook.py" "$@"
-  fi
-done
-echo "bindle: no Python 3.9+ found (tried python3, python, py), so the $(basename "$(dirname "$here")") bindle's hooks didn't run" >&2
+path_file="${BINDLE_HOME:-$HOME/bindles}/bindle.path"
+bindle=""
+[ -f "$path_file" ] && IFS= read -r bindle < "$path_file"
+if [ -n "$bindle" ] && [ -f "$bindle/bin/bindle-hook" ]; then
+  exec bash "$bindle/bin/py" "$bindle/bin/bindle-hook" "$@"
+fi
+echo "bindle: the hooks of the bindle at $(cd "$(dirname "$0")/.." && pwd) didn't run, because bindle wasn't found on this machine; install or update bindle's plugin, then start a new session" >&2
 exit 0

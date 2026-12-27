@@ -4,8 +4,9 @@ One entry per release; changes merged since the last one are under Unreleased. "
 
 ## Unreleased
 
-No upgrade needed. Run `bindle update`, then restart Claude Code.
+Run `bindle upgrade` (once per bindle, or `bindle update --push`, which does every bindle), then restart Claude Code.
 
+- **Most releases no longer need `bindle upgrade`.** Until now every bindle carried its own copy of the code its hooks run, so nearly every release meant upgrading each bindle, pushing it, and pulling it on every other machine. That code now lives only in bindle. Each bindle keeps a small `hooks/run` that finds bindle on the machine and starts its code, so updating bindle's plugin is enough for a new release to reach all your bindles. This one last upgrade swaps the old copy (`hooks/bindle_hook.py`) for the new `hooks/run`; a bindle you haven't upgraded yet keeps working as before. What changes for you: bindle's plugin must be installed on every machine where you use a bindle (a bindle no longer works on a machine without it). Where it isn't found, the session start says that the bindle's hooks didn't run and the session goes on; install or update bindle's plugin and start a new session. bindle records where it is installed in `~/bindles/bindle.path` and keeps that file current itself. Update bindle on each machine before pulling an upgraded bindle there. ([#49](https://github.com/ghaldring9294/bindle/issues/49))
 - **A promotion is pushed at once.** `promote` (and `--remove`, and `collect`) now pushes the target bindle after committing, when the target has sync on, and says "Pushed <bindle>". Before, the commit waited for a later session: the next session start for a bindle that takes explicit writes (craft), or a session where the target is writable for any other, and until then your other machines didn't have what you'd just approved. It uses sync's own push (fetch first, the secret check), so it sends every unpushed commit in that bindle. With sync off it's left for you to push, as before; if the push fails (offline, say), the promotion still lands and says how to push it.
 
 ## 0.42.2 (2026-12-27)
