@@ -359,18 +359,21 @@ def cmd_new(args):
     print(f"Turn it on for a folder: bindle attach {name if not warning else quote(str(dest))} <folder> [--writable]")
 
 
-def repos_in(folder):
-    """The git repos directly inside a folder (a `.git` folder, or a file for a worktree). Skips bindles, which
-    hold their own domain's memory, and folders it can't read."""
-    repos = []
+def git_repos_in(folder):
+    """The git repos directly inside a folder (a `.git` folder, or a file for a worktree), as (repos, bindles):
+    a bindle holds its own domain's memory, so --repos leaves it alone. Skips folders it can't read."""
+    repos, bindles = [], []
     for p in folder.iterdir():
         try:
-            if p.is_dir() and not p.is_symlink() and not p.name.startswith(".") and (p / ".git").exists() \
-                    and not (p / "bindle.json").exists():
-                repos.append(p)
+            if p.is_dir() and not p.is_symlink() and not p.name.startswith(".") and (p / ".git").exists():
+                (bindles if (p / "bindle.json").exists() else repos).append(p)
         except OSError:
             pass
-    return sorted(repos)
+    return sorted(repos), sorted(bindles)
+
+
+def repos_in(folder):
+    return git_repos_in(folder)[0]
 
 
 def targets(args):
@@ -379,9 +382,13 @@ def targets(args):
     folder = check_folder(args.folder or Path.cwd())
     if not args.repos:
         return [folder]
-    repos = repos_in(folder)
+    repos, bindles = git_repos_in(folder)
     if not repos:
         print(f"note: no git repos directly inside {folder}")
+    if bindles:  # say so: a repo passed over in silence looks like one that was done
+        names = ", ".join(p.name for p in bindles)
+        print(f"note: --repos leaves {names} alone (a bindle holds its own domain's memory); "
+              f"to change what's on in one, name it as the folder")
     return [folder, *repos]
 
 

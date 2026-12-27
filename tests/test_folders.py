@@ -350,6 +350,16 @@ class ReposTest(BindleTest):
         (d / "docs").mkdir()  # not a repo
         return d
 
+    # A repo passed over in silence looks like one that was done: the person finds out when memories go missing.
+    def test_repos_says_which_repos_it_left_alone_because_they_are_bindles(self):
+        b, d = self.make_bindle("acme"), self.domain()
+        inner = d / "bindle-globex"
+        self.assertEqual(self.run_cli("new", "globex", "--at", inner)[0], 0)
+        code, out = self.run_cli("attach", b, d, "--writable", "--repos")
+        self.assertEqual(code, 0, out)
+        self.assertIn("leaves bindle-globex alone", out)
+        self.assertFalse((inner / ".claude" / "settings.local.json").exists())
+
     def test_attach_repos_makes_the_bindle_writable_in_every_repo(self):
         b, d = self.make_bindle("acme"), self.domain()
         self.assertEqual(self.run_cli("attach", b, d, "--writable", "--repos")[0], 0)
