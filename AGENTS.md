@@ -25,7 +25,7 @@ A CLI that carries one person's Claude Code setup between machines while keeping
 - `docs/reference.md`: the full reference (everyday use, CLI commands, configuration, safety, troubleshooting).
 - `MIGRATION.md`: instructions an agent follows to move an existing setup into bindles.
 - `CHANGELOG.md`: a change adds its entry under `## Unreleased` at the top and doesn't pick a version number (two changes written at once would both claim the next one); say "run `bindle upgrade`" when managed files or the layout change.
-- `tools/release.py`: makes a release. `python3 tools/release.py patch|minor|major` names the Unreleased section with the next version and sets it in `.claude-plugin/plugin.json`, the one place the version is kept (`VERSION` in `bindle/core.py` reads it). Commit that, merge it by PR, then tag the merge commit on main `vX.Y.Z` and push the tag. Machines get merged changes at the next release, since the plugin updates when its version changes.
+- `tools/release.py`: makes a release. `python3 tools/release.py patch|minor|major` names the Unreleased section with the next version and sets it in `.claude-plugin/plugin.json`, the one place the version is kept (`VERSION` in `bindle/core.py` reads it). Commit that, merge it by PR, then tag the merge commit on main `vX.Y.Z` and push the tag. Machines get merged changes at the next release: the plugin updates when its version changes, and `bindle update` moves a clone to the newest tag, not to the tip of main.
 
 ## Rules
 

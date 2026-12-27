@@ -271,7 +271,8 @@ A read-only bindle is **visible, not sealed**: its rules and memory index are sh
 - **`attach` refuses a folder inside another git repo,** because Claude Code reads `settings.local.json` at the repo root.
 - **`detach` leaves the marketplace declared,** because removing a marketplace in Claude Code is machine-wide and would break other folders.
 - **`bindle new` inside a project repo** adds the bindle to that repo's `.git/info/exclude`, never the team's `.gitignore`.
-- **`update` pulls, then hands over.** It fast-forwards bindle's own clone (never merging over local changes), then runs the freshly pulled `bindle` to refresh the install and upgrade every bindle, so the new code and templates do the work, not the copy already loaded.
+- **`update` pulls, then hands over.** It fast-forwards bindle's own clone to the newest release tag (never merging over local changes), then runs the freshly pulled `bindle` to refresh the install and upgrade every bindle, so the new code and templates do the work, not the copy already loaded.
+  - It moves to the newest release tag on the branch, not the branch's tip (decided 2026-12-27): main holds merged changes that aren't released yet, a plugin install only updates when the version changes, and both kinds of install should run the same thing. A clone already past the newest release was moved there on purpose and is left alone.
   - It pulls each bindle (fast-forward only) before upgrading it and skips one it can't bring up to date: two machines upgrading their own copies make competing commits of the same change, and then neither pulls cleanly.
   - A pull that would overwrite an uncommitted change is refused by git, leaving the change as it was.
   - Pushing upgraded bindles stays the person's call (`--push`).

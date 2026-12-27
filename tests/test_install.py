@@ -200,6 +200,29 @@ class UpdateTest(InstallTest):
             upgrade.pull_bindle(clone)
         self.assertEqual((clone / "f.txt").read_text(encoding="utf-8"), "mine\n")
 
+    # main can hold merged changes that aren't released yet; an update must install a release, the same thing a
+    # plugin install gets, and must not drag someone who moved past it on purpose back.
+    def test_pull_moves_to_the_newest_release_not_to_unreleased_changes(self):
+        from bindle import upgrade
+        origin, clone = self.clone_pair()
+        g = lambda *a: subprocess.run(["git", "-C", str(origin), *a], check=True, capture_output=True)
+        commit = lambda text: ((origin / "f.txt").write_text(text, encoding="utf-8"), g("commit", "-qam", text.strip()))
+        commit("released\n")
+        g("tag", "v1.0.0")
+        g("tag", "v0.9.0", "HEAD~1")  # the newest by number wins, not the last one made
+        commit("unreleased\n")
+        self.assertTrue(upgrade.pull_bindle(clone))
+        self.assertEqual((clone / "f.txt").read_text(encoding="utf-8"), "released\n")
+        self.assertFalse(upgrade.pull_bindle(clone))  # the unreleased change alone is nothing to update to
+        subprocess.run(["git", "-C", str(clone), "merge", "-q", "--ff-only", "@{upstream}"], check=True)
+        self.assertFalse(upgrade.pull_bindle(clone))
+        self.assertEqual((clone / "f.txt").read_text(encoding="utf-8"), "unreleased\n")
+        commit("next release\n")
+        g("tag", "v1.1.0")
+        commit("unreleased again\n")
+        self.assertTrue(upgrade.pull_bindle(clone))
+        self.assertEqual((clone / "f.txt").read_text(encoding="utf-8"), "next release\n")
+
     def rewrite_origin(self, origin):
         """The remote replaces its history (say, to scrub a file): same content, new commits, a retagged release."""
         g = lambda *a: subprocess.run(["git", "-C", str(origin), *a], check=True, capture_output=True)

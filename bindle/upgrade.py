@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .core import (BASE, from_newer_bindle, hooks, LAYOUT, MANAGED, OBSOLETE, TEMPLATE, VERSION, BindleError, declared_bindles, find_bindle, git, known_bindles, load_bindle, locked,
+from .core import (BASE, version_tuple, from_newer_bindle, hooks, LAYOUT, MANAGED, OBSOLETE, TEMPLATE, VERSION, BindleError, declared_bindles, find_bindle, git, known_bindles, load_bindle, locked,
                    claude, read_json, real, settings_path, user_settings_path, write_json, write_text)
 
 # A bindle's .gitignore and .gitattributes are its own, so upgrade only appends template lines they lack.
@@ -136,9 +136,16 @@ def cmd_upgrade(args):
     return 1 if skipped else 0
 
 
+def newest_release(repo):
+    """What `update` moves bindle's clone to: the newest vX.Y.Z tag on the remote's branch, not the branch's tip,
+    which can hold merged changes that aren't released yet. A remote with no release tags gives its branch."""
+    tags = [(version_tuple(t), t) for t in (git(repo, "tag", "--list", "v*", "--merged", "@{upstream}") or "").split()]
+    return max(((v, t) for v, t in tags if v), default=(None, "@{upstream}"))[1]
+
+
 def pull_bindle(repo):
-    """Fast-forward bindle's own clone. Refuses rather than merge: a clone with local changes is someone's work.
-    Follows a remote that rewrote its history only when every local commit was already on the remote."""
+    """Fast-forward bindle's own clone to the newest release. Refuses rather than merge: a clone with local changes
+    is someone's work. Follows a remote that rewrote its history only when every local commit was already on it."""
     if git(repo, "rev-parse", "--git-dir") is None:
         raise BindleError(f"{repo} isn't a git clone; update bindle the way you installed it.")
     if git(repo, "status", "--porcelain", "--untracked-files=no"):
@@ -149,12 +156,14 @@ def pull_bindle(repo):
     if (subprocess.run(["git", "-C", str(repo), "fetch", "-q", "--force", "--tags"]).returncode != 0
             or not git(repo, "rev-parse", "@{upstream}")):
         raise BindleError(f"Couldn't fetch {repo} (see above); nothing was changed.")
+    to = newest_release(repo)
     if git(repo, "merge-base", "--is-ancestor", "HEAD", "@{upstream}") is not None:
-        if git(repo, "merge", "-q", "--ff-only", "@{upstream}") is None:
+        # Already past the newest release (someone moved to unreleased changes on purpose): leave it there.
+        if git(repo, "merge-base", "--is-ancestor", "HEAD", to) is not None and git(repo, "merge", "-q", "--ff-only", to) is None:
             raise BindleError(f"Couldn't fast-forward {repo} (an untracked file in the way?); nothing was changed.")
     elif seen and git(repo, "merge-base", "--is-ancestor", "HEAD", seen) is not None:
         # The remote rewrote its history, and everything here was already on it: following loses nothing.
-        git(repo, "reset", "-q", "--hard", "@{upstream}")
+        git(repo, "reset", "-q", "--hard", to)
         print(f"bindle: the remote's history was rewritten; {repo} now matches it", flush=True)
     else:
         raise BindleError(f"Couldn't fast-forward {repo}: it has commits the remote doesn't; nothing was changed.")
