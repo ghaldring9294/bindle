@@ -33,38 +33,65 @@ def _read(path):
         return ""
 
 
+def _model(system):
+    """The computer's model as its maker names it, or "" when it can't be read (in WSL, for one)."""
+    if system == "Darwin":
+        return _run("sysctl", "-n", "hw.model")
+    if system == "Windows":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\BIOS") as k:
+                return str(winreg.QueryValueEx(k, "SystemProductName")[0]).strip()
+        except OSError:
+            return ""
+    return _read("/sys/devices/virtual/dmi/id/product_name")
+
+
 def detect():
     """[model, architecture, OS], leaving out what can't be read."""
     system, arch = platform.system(), platform.machine()
+    model = _model(system)
     if system == "Darwin":
-        model = _run("sysctl", "-n", "hw.model")
         if _run("sysctl", "-n", "hw.optional.arm64") == "1":
             arch = "arm64"  # an x86 Python under Rosetta reports x86_64 on Apple silicon
         os_name = "macOS " + platform.mac_ver()[0]
     elif system == "Windows":
-        model = ""
-        try:
-            import winreg
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\BIOS") as k:
-                model = str(winreg.QueryValueEx(k, "SystemProductName")[0]).strip()
-        except OSError:
-            pass
         build = platform.version().split(".")[-1]
         # Python before 3.12 reports Windows 11 as release "10"; build 22000 is where 11 starts.
         os_name = "Windows " + ("11" if build.isdigit() and int(build) >= 22000 else platform.release())
     else:
-        model = _read("/sys/devices/virtual/dmi/id/product_name")
         pretty = re.search(r'^PRETTY_NAME="?([^"\n]*)"?', _read("/etc/os-release"), re.M)
         os_name = pretty.group(1) if pretty else f"{system} {platform.release()}"
     return [p for p in (model, arch, os_name.strip()) if p]
 
 
+# Hostnames a computer ships with or an installer makes up: they don't tell one of a person's machines from another.
+# Windows' own are DESKTOP-/LAPTOP- plus seven or eight letters and digits and WIN- plus eleven; a name a person
+# picked (desktop-office, laptop-david) has no digit in that part or isn't that long, and is kept.
+FACTORY_HOST = re.compile(
+    r"(desktop|laptop)-(?=[a-z0-9]*[0-9])[a-z0-9]{7,8}|win-(?=[a-z0-9]*[0-9])[a-z0-9]{11}"
+    r"|ip(-[0-9]{1,3}){4}"  # a cloud host's ip-10-0-0-1
+    r"|localhost|computer|pc|home|user|admin|ubuntu|debian|fedora|arch|raspberrypi"
+    r"|acer|alienware|asus|dell|gigabyte|hp|huawei|lenovo|lg|microsoft|msi|razer|samsung|sony|surface|thinkpad|toshiba")
+
+
+def _slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40]
+
+
 def suggest_name():
-    """A short default from the hostname ("Alexs-MacBook-Pro.local" -> "macbook-pro"); the person picks the real one."""
-    host = socket.gethostname().split(".")[0].lower()
-    slug = re.sub(r"[^a-z0-9]+", "-", host).strip("-")
-    slug = re.sub(r"^[a-z]+s-(?=.)", "", slug)  # "alexs-macbook-pro": drop the owner's name
-    return slug[:40] or "this-machine"
+    """A short default from the hostname ("Alexs-MacBook-Pro.local" -> "macbook-pro") for the person to accept or
+    replace, or None for a factory hostname ("MSI", "DESKTOP-4F2K9QX"), which names the maker, not the machine.
+    Nothing else is tried: what firmware reports as the model is as often a placeholder ("System Product Name",
+    "To Be Filled By O.E.M.") or a virtual machine's name as a real one, and a wrong suggestion gets accepted."""
+    slug = _slug(socket.gethostname().split(".")[0])
+    slug = re.sub(r"^[a-z]+s-(?=[a-z0-9]+-)", "", slug)  # "alexs-macbook-pro": drop the owner's name, not "thomas-laptop"'s
+    return slug if slug and not FACTORY_HOST.fullmatch(slug) else None
+
+
+def set_command():
+    """The command that names this machine, with a suggestion when there's one worth making."""
+    return f"bindle machine {suggest_name() or '<name>'}"
 
 
 def _data():
@@ -91,13 +118,18 @@ def line():
     return f"{PREFIX}{n} ({', '.join(detect())}). {GUIDANCE}" if n else None
 
 
+def _offer():
+    suggestion = suggest_name()
+    return f", suggesting `{suggestion}`" if suggestion else " (such as work-laptop or home-desktop)"
+
+
 def ask_once():
     """The session check's one-time ask when no name is set; afterwards it stays quiet (the command still works)."""
     if name() or _data().get("asked"):
         return None
     _save(asked=True)
     return (f"bindle: this machine has no name yet. A name tells Claude which machine it's on, so it can tell whether "
-            f"a synced memory applies here. Ask the person for a short one, suggesting `{suggest_name()}`, then set it "
+            f"a synced memory applies here. Ask the person for a short one{_offer()}, then set it "
             f"with the bindle `machine` tool (or `bindle machine <name>`). This is asked only once.")
 
 
@@ -105,7 +137,7 @@ def cmd_machine(args):
     from . import global_rules
     if not args.name:
         n = name()
-        print(f"This machine: {n}" if n else f"This machine has no name yet; suggested: bindle machine {suggest_name()}")
+        print(f"This machine: {n}" if n else f"This machine has no name yet; set one: {set_command()}")
         print(f"  detected: {', '.join(detect()) or 'nothing'}")
         return 0
     if not NAME.fullmatch(args.name):

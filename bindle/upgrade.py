@@ -135,7 +135,7 @@ def cmd_upgrade(args):
             if git(b["root"], "commit", "-q", "-m", f"Upgrade bindle files to bindle {VERSION}", "--", *touched) is not None:
                 when = ("the next session start pushes it, since it takes explicit writes and has sync on"
                         if b["writes"] == "explicit" and b["sync"] else "sync pushes it from the next session where this bindle is writable")
-                print(f"  committed; push it so other machines get it: git -C {b['root']} push ({when})")
+                print(f"  committed; to push it so other machines get it: git -C {b['root']} push ({when}; `bindle update` pushes it for you)")
             else:
                 print("  changed, not committed (no git identity here?)")
     return 1 if skipped else 0
@@ -213,7 +213,7 @@ def cmd_update(args):
             print(f"bindle: {'updated' if changed else 'already up to date'} ({BASE})", flush=True)
             # Relay through sys.stdout: the MCP server captures that, not the process's own stdout (its JSON-RPC pipe).
             child = subprocess.Popen([sys.executable, str(BASE / "bin" / "bindle"), "update", "--after-pull"]
-                                     + (["--push"] if args.push else []), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     + ({True: ["--push"], False: ["--no-push"]}.get(args.push, [])), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                      text=True, encoding="utf-8", errors="replace")
             for line in child.stdout:
                 print(line, end="", flush=True)
@@ -239,8 +239,10 @@ def cmd_update(args):
     for root, b in sorted(found.items(), key=lambda kv: kv[1]["name"]):
         if git(b["root"], "rev-parse", "HEAD") == heads[root] or not h.has_upstream(b["root"]):
             continue
-        if not args.push:
-            print(f"Push {b['name']} so other machines get the upgrade: git -C {b['root']} push")
+        # Unless told, push what pushes by itself anyway: a bindle with sync off is one the person pushes by hand.
+        if not (b["sync"] if args.push is None else args.push):
+            why = " (sync is off for it, so it's left to you)" if args.push is None else ""
+            print(f"Push {b['name']} so other machines get the upgrade{why}: git -C {b['root']} push")
         else:
             # Sync's own push (fetch first, the rewritten-history check, the secret check): the upgrade commit goes
             # out with every other unpushed commit in the bindle, and a bare `git push` would send those unchecked.
@@ -284,5 +286,5 @@ def refresh_claude_setup():
     except BindleError as e:
         print(f"machine line not updated: {e}")
     if not machine.name():
-        print(f"This machine has no name yet, so sessions don't know which machine they're on: bindle machine {machine.suggest_name()}")
+        print(f"This machine has no name yet, so sessions don't know which machine they're on: {machine.set_command()}")
     return ok

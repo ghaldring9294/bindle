@@ -229,7 +229,7 @@ def doctor_report():
     except BindleError as e:
         return lines, warnings, [str(e)]
     n = machine.name()
-    lines.append(f"  this machine: {n}" if n else f"  this machine has no name: bindle machine {machine.suggest_name()}")
+    lines.append(f"  this machine: {n}" if n else f"  this machine has no name: {machine.set_command()}")
     found = global_bindles()
     for root, b in found:
         folder = quote(str(root))

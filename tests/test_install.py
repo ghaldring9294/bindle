@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import (  # noqa: E402
-    bindle, BindleTest, git_bash, json, os, subprocess, time, unittest,
+    bindle, BindleTest, git_bash, json, mock, os, subprocess, time, unittest,
 )
 
 
@@ -272,6 +272,59 @@ class UpdateTest(InstallCase):
             upgrade.pull_bindle(clone)
         self.assertIn("isn't on a branch that follows a remote", str(e.exception))
 
+    def outdated_bindle_with_a_remote(self, name, sync):
+        b = self.tmp / f"bindle-{name}"
+        self.assertEqual(self.run_cli("new", name, "--at", b, *(["--sync"] if sync else []))[0], 0)
+        remote = self.tmp / f"{name}.git"
+        subprocess.run(["git", "clone", "-q", "--bare", str(b), str(remote)], check=True)
+        bindle.git(b, "remote", "add", "origin", str(remote))
+        bindle.git(b, "push", "-q", "-u", "origin", "HEAD")
+        with open(b / "hooks/run", "a", encoding="utf-8") as f:
+            f.write("# older\n")
+        bindle.git(b, "commit", "-qam", "older hook"); bindle.git(b, "push", "-q")
+        return b, remote
+
+    # An upgrade left on one machine gets made again on the next, and the two commits collide. But a bindle
+    # with sync off is one its person pushes by hand: update must not start pushing it unasked.
+    def test_update_pushes_the_upgrade_for_bindles_that_sync_and_leaves_the_rest(self):
+        synced, synced_remote = self.outdated_bindle_with_a_remote("acme", sync=True)
+        manual, manual_remote = self.outdated_bindle_with_a_remote("globex", sync=False)
+        manual_head = bindle.git(manual_remote, "rev-parse", "HEAD")
+        code, out = self.run_cli("update", "--after-pull")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(bindle.git(synced_remote, "rev-parse", "HEAD"), bindle.git(synced, "rev-parse", "HEAD"))
+        self.assertEqual(bindle.git(manual_remote, "rev-parse", "HEAD"), manual_head)
+        self.assertIn(f"git -C {manual} push", out)
+
+    # The tool Claude calls must mean the same as the bare command: leave the choice to bindle.
+    def test_the_update_tool_leaves_pushing_to_the_default(self):
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader("bindle_server", str(bindle.BASE / "bin" / "bindle-server"))
+        server = importlib.util.module_from_spec(importlib.util.spec_from_loader("bindle_server", loader))
+        loader.exec_module(server)
+        self.assertIsNone(server.build_args("update", {}).push)
+        self.assertIs(server.build_args("update", {"push": False}).push, False)
+        self.assertIsNone(bindle.cli.build_parser().parse_args(["update"]).push)
+
+    # Each notice must carry the offer: Claude makes it in any session, whether or not it has read /bindle.
+    def test_every_update_notice_tells_claude_to_offer_the_update(self):
+        from bindle import commands
+        with mock.patch.dict(os.environ, {"BINDLE_UPDATE_CHECK": "on"}), \
+                mock.patch.object(commands, "refresh_tags"), mock.patch.object(commands, "refresh_release_list"), \
+                mock.patch.object(commands, "newer_release", return_value="99.0.0"), \
+                mock.patch.object(commands, "listed_release", return_value="99.0.0"):
+            self.assertIn("99.0.0 is available", commands.update_notes()[0])
+            self.assertIn("Offer to update now", commands.update_notes()[0])
+        b = self.make_bindle("acme")
+        meta = json.loads((b / "bindle.json").read_text(encoding="utf-8"))
+        meta["bindle_version"] = "99.0.0"
+        (b / "bindle.json").write_text(json.dumps(meta), encoding="utf-8")
+        self.run_cli("attach", b, self.folder(), "--writable")  # registers it, so the check finds it
+        note = commands.update_notes()[0]
+        self.assertIn("upgraded by a newer bindle elsewhere", note)
+        self.assertIn("Offer to update now", note)
+
     # update --push sends every unpushed commit in the bindle, not only the upgrade's; a bare `git push` sent them
     # without the fetch and the secret check that every other push bindle makes goes through.
     def test_update_push_goes_through_the_secret_check(self):
@@ -357,11 +410,11 @@ class UpdateTest(InstallCase):
             f.write("# older\n")
         bindle.git(b, "commit", "-qam", "older hook"); bindle.git(b, "push", "-q")
         head = bindle.git(remote, "rev-parse", "HEAD")
-        code, out = self.run_cli("update", "--after-pull")
+        code, out = self.run_cli("update", "--after-pull", "--no-push")
         self.assertEqual(code, 0, out)
         self.assertEqual((b / "hooks/run").read_bytes(), (bindle.TEMPLATE / "hooks/run").read_bytes())
         self.assertIn(f"git -C {b} push", out)
-        self.assertEqual(bindle.git(remote, "rev-parse", "HEAD"), head)  # not pushed without --push
+        self.assertEqual(bindle.git(remote, "rev-parse", "HEAD"), head)  # --no-push leaves the push to the person
         with open(b / "hooks/run", "a", encoding="utf-8") as f:
             f.write("# older again\n")
         bindle.git(b, "commit", "-qam", "older again")
@@ -534,7 +587,9 @@ class SessionCheckTest(InstallCase):
         with open(self.acme / "hooks/run", "a", encoding="utf-8") as f:
             f.write("# older copy\n")
         message = json.loads(self.hook(self.folder("downloads")).stdout)["systemMessage"]
-        self.assertIn("bindle: acme needs an upgrade; bindle upgrade --all", message)
+        self.assertIn("bindle: acme needs an upgrade.", message)
+        self.assertIn("Offer to update now", message)  # Claude makes the offer in any session, /bindle read or not
+        self.assertIn("`update` tool", message)
         self.run_cli("upgrade", "--all")
         self.assertEqual(self.hook(self.folder("downloads")).stdout, "")
 
