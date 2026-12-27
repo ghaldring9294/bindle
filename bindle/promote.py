@@ -5,6 +5,7 @@ source's outbox and records a hash of the approved content. `collect` validates 
 unchanged, no paths outside its folder, no symlinks), checks again, and copies it into the target only once
 every destination is known to be free.
 """
+import contextlib
 import datetime
 import difflib
 import hashlib
@@ -12,6 +13,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from pathlib import Path
 
 from .core import BindleError, find_bindle, quote, ref, git, hooks, known_bindles, load_bindle, read_json, real, write_json, write_text
@@ -237,6 +239,40 @@ def describe_hits(hits):
     return "\n".join(lines)
 
 
+LOCK_WAIT, LOCK_STALE = 30, 120  # seconds: how long to wait for another promotion, and when its lock counts as abandoned
+
+
+@contextlib.contextmanager
+def locked(root):
+    """One change to a bindle at a time. Promotions run side by side (several tool calls in one turn) each read the
+    memory index, write it back and commit; unserialized, index lines are lost and git's own index lock fails the commits."""
+    lock = hooks().git_path(root, "bindle.lock")
+    if lock is None:  # not a git repo: nothing to commit, so nothing to serialize
+        yield
+        return
+    deadline = time.time() + LOCK_WAIT
+    while True:
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except (FileExistsError, PermissionError):  # PermissionError: Windows, while the holder is deleting it
+            try:
+                if time.time() - lock.stat().st_mtime > LOCK_STALE:
+                    lock.unlink()  # left by a run that was killed
+                    continue
+            except OSError:
+                continue  # released between the two calls
+            if time.time() > deadline:
+                raise BindleError(f"Another bindle command is changing {root} (waited {LOCK_WAIT}s); nothing written. "
+                                  f"Try again, or delete {lock} if nothing else is running.")
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            lock.unlink()
+
+
 def commit(root, message, *paths):
     git(root, "add", "-A", "--", *paths)
     return git(root, "commit", "-q", "-m", message, "--", *paths) is not None
@@ -297,52 +333,53 @@ def place(source, target, items, replace=False):
     Every destination is checked before anything is written, so a failure leaves the target as it was.
     Something already in the target is replaced only when asked; git history keeps the old version.
     Returns (paths written, committed)."""
-    dests, inbox = {}, target["root"] / "notes" / "inbox.md"
-    for slug, kind, src, _ in items:
-        if kind == "note":
-            continue  # notes are appended to the inbox, never placed as files
-        out = destination(target, slug, kind, src)
-        if out in dests.values() or (out.exists() and not replace):
-            raise BindleError(f"{out} already exists in {target['name']} (or two items want it); nothing written. "
-                              f"To update it, promote with --replace.")
-        dests[slug] = out
-    index = target["root"] / "memory" / "MEMORY.md"
-    lines = index.read_text(encoding="utf-8").splitlines(keepends=True) if index.exists() else []
-    if lines and not lines[-1].endswith("\n"):
-        lines[-1] += "\n"
-    moved, notes, index_changed = [], [], False
-    for slug, kind, src, description in items:
-        if kind == "note":
-            body = src.read_text(encoding="utf-8").strip()
-            notes.append(f"\n{hooks().note_heading(datetime.date.today().isoformat(), source['name'], slug)}\n\n{body}\n")
-            continue
-        out = dests[slug]
-        out.parent.mkdir(parents=True, exist_ok=True)
-        if kind == "skill":
-            if out.exists():
-                shutil.rmtree(out)  # replacing: files the new version dropped must go too
-            shutil.copytree(src, out)
-        else:
-            shutil.copy2(src, out)
-        if kind == "memory":
-            line = f"- [{slug}]({slug}.md) — {description or 'promoted from ' + source['name']}\n"
-            hit = next((i for i, l in enumerate(lines) if f"({slug}.md)" in l), None)
-            if hit is None:
-                lines.append(line)
-                index_changed = True
-            elif description and lines[hit] != line:  # a replace with a new description updates the line; without one, it stays
-                lines[hit] = line
-                index_changed = True
-        moved.append(out.relative_to(target["root"]).as_posix())
-    if index_changed:
-        write_text(index, "".join(lines))
-    if notes:
-        inbox.parent.mkdir(parents=True, exist_ok=True)
-        write_text(inbox, ("" if inbox.exists() else INBOX_HEADER) + "".join(notes), mode="a")
-        moved.append("notes/inbox.md")
-    names = ", ".join(i[0] for i in items)
-    committed = commit(target["root"], f"Promote from {source['name']}: {names}", *moved, *(["memory/MEMORY.md"] if index_changed else []))
-    return moved, committed
+    with locked(target["root"]):
+        dests, inbox = {}, target["root"] / "notes" / "inbox.md"
+        for slug, kind, src, _ in items:
+            if kind == "note":
+                continue  # notes are appended to the inbox, never placed as files
+            out = destination(target, slug, kind, src)
+            if out in dests.values() or (out.exists() and not replace):
+                raise BindleError(f"{out} already exists in {target['name']} (or two items want it); nothing written. "
+                                  f"To update it, promote with --replace.")
+            dests[slug] = out
+        index = target["root"] / "memory" / "MEMORY.md"
+        lines = index.read_text(encoding="utf-8").splitlines(keepends=True) if index.exists() else []
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        moved, notes, index_changed = [], [], False
+        for slug, kind, src, description in items:
+            if kind == "note":
+                body = src.read_text(encoding="utf-8").strip()
+                notes.append(f"\n{hooks().note_heading(datetime.date.today().isoformat(), source['name'], slug)}\n\n{body}\n")
+                continue
+            out = dests[slug]
+            out.parent.mkdir(parents=True, exist_ok=True)
+            if kind == "skill":
+                if out.exists():
+                    shutil.rmtree(out)  # replacing: files the new version dropped must go too
+                shutil.copytree(src, out)
+            else:
+                shutil.copy2(src, out)
+            if kind == "memory":
+                line = f"- [{slug}]({slug}.md) — {description or 'promoted from ' + source['name']}\n"
+                hit = next((i for i, l in enumerate(lines) if f"({slug}.md)" in l), None)
+                if hit is None:
+                    lines.append(line)
+                    index_changed = True
+                elif description and lines[hit] != line:  # a replace with a new description updates the line; without one, it stays
+                    lines[hit] = line
+                    index_changed = True
+            moved.append(out.relative_to(target["root"]).as_posix())
+        if index_changed:
+            write_text(index, "".join(lines))
+        if notes:
+            inbox.parent.mkdir(parents=True, exist_ok=True)
+            write_text(inbox, ("" if inbox.exists() else INBOX_HEADER) + "".join(notes), mode="a")
+            moved.append("notes/inbox.md")
+        names = ", ".join(i[0] for i in items)
+        committed = commit(target["root"], f"Promote from {source['name']}: {names}", *moved, *(["memory/MEMORY.md"] if index_changed else []))
+        return moved, committed
 
 
 def cmd_promote(args):
@@ -379,22 +416,23 @@ def remove_from(source, target, args):
     if args.path or args.replace:
         raise BindleError("--remove takes no draft and no --replace.")
     check_name(slug, kind, args.allow)
-    out = destination(target, slug, kind)
-    rel = out.relative_to(target["root"]).as_posix()
-    if out.is_symlink() or not out.exists() or (out.is_dir() != (kind == "skill")):
-        raise BindleError(f"{target['name']} has no {kind} at {rel}; nothing removed.")
-    index = target["root"] / "memory" / "MEMORY.md"
-    lines = index.read_text(encoding="utf-8").splitlines(keepends=True) if kind == "memory" and index.exists() else []
-    kept = [l for l in lines if f"({slug}.md)" not in l]
-    if args.dry_run:
-        print(f"Would remove {rel} from {target['name']}" + (" and its memory index line." if len(kept) < len(lines) else "."))
-        return 0
-    shutil.rmtree(out) if kind == "skill" else out.unlink()
-    paths = [rel]
-    if len(kept) < len(lines):
-        write_text(index, "".join(kept))
-        paths.append("memory/MEMORY.md")
-    committed = commit(target["root"], f"Remove {kind} {slug} (from a {source['name']} session)", *paths)
+    with locked(target["root"]):
+        out = destination(target, slug, kind)
+        rel = out.relative_to(target["root"]).as_posix()
+        if out.is_symlink() or not out.exists() or (out.is_dir() != (kind == "skill")):
+            raise BindleError(f"{target['name']} has no {kind} at {rel}; nothing removed.")
+        index = target["root"] / "memory" / "MEMORY.md"
+        lines = index.read_text(encoding="utf-8").splitlines(keepends=True) if kind == "memory" and index.exists() else []
+        kept = [l for l in lines if f"({slug}.md)" not in l]
+        if args.dry_run:
+            print(f"Would remove {rel} from {target['name']}" + (" and its memory index line." if len(kept) < len(lines) else "."))
+            return 0
+        shutil.rmtree(out) if kind == "skill" else out.unlink()
+        paths = [rel]
+        if len(kept) < len(lines):
+            write_text(index, "".join(kept))
+            paths.append("memory/MEMORY.md")
+        committed = commit(target["root"], f"Remove {kind} {slug} (from a {source['name']} session)", *paths)
     print(f"Removed {kind} {slug} from {target['name']}: {', '.join(paths)}."
           + ("" if committed else f" Not committed in {target['name']}; commit by hand."))
     print(push_hint(target))
@@ -448,19 +486,20 @@ def cmd_outbox_add(args):
     b = find_bindle(args.bindle)
     slug, kind, src = args.name, args.kind, Path(args.path)
     check_draft(b, slug, kind, src, args.description, "added", args.allow)
-    dest = b["root"] / "outbox" / slug
-    if dest.exists():
-        raise BindleError(f"{dest} already exists; pick another name.")
-    dest.mkdir(parents=True)
-    stored = {"memory": "memory.md", "command": "command.md", "note": "note.md"}.get(kind, src.name)
-    if src.is_dir():
-        shutil.copytree(src, dest / stored)
-    else:
-        shutil.copy2(src, dest / stored)
-    write_json(dest / "item.json", {"kind": kind, "file": stored, "description": args.description, "status": "approved",
-                                    "allowed_terms": list(args.allow),
-                                    "sha256": content_hash(dest / stored), "collected_into": []})
-    committed = commit(b["root"], f"Outbox: {slug}", f"outbox/{slug}")
+    with locked(b["root"]):
+        dest = b["root"] / "outbox" / slug
+        if dest.exists():
+            raise BindleError(f"{dest} already exists; pick another name.")
+        dest.mkdir(parents=True)
+        stored = {"memory": "memory.md", "command": "command.md", "note": "note.md"}.get(kind, src.name)
+        if src.is_dir():
+            shutil.copytree(src, dest / stored)
+        else:
+            shutil.copy2(src, dest / stored)
+        write_json(dest / "item.json", {"kind": kind, "file": stored, "description": args.description, "status": "approved",
+                                        "allowed_terms": list(args.allow),
+                                        "sha256": content_hash(dest / stored), "collected_into": []})
+        committed = commit(b["root"], f"Outbox: {slug}", f"outbox/{slug}")
     print(f"Added {kind} {slug} to {b['name']}'s outbox (leak check and secret check passed)."
           + ("" if committed else " Not committed (no git identity here?)."))
     allow = "".join(f" --allow {quote(t)}" for t in args.allow)
@@ -617,10 +656,11 @@ def cmd_collect(args):
         print("Dry run: nothing moved. Run it again without --dry-run to collect.")
         return 0
     moved, target_ok = place(source, target, ready)
-    for it in todo:
-        shutil.rmtree(it["dir"])
     names = ", ".join(it["slug"] for it in todo)
-    source_ok = commit(source["root"], f"Outbox: delivered to {target['name']}: {names}", "outbox")
+    with locked(source["root"]):
+        for it in todo:
+            shutil.rmtree(it["dir"])
+        source_ok = commit(source["root"], f"Outbox: delivered to {target['name']}: {names}", "outbox")
     print(f"Collected into {target['name']}: " + ", ".join(moved) + f"; removed from {source['name']}'s outbox.")
     print(push_hint(target))
     if not (target_ok and source_ok):

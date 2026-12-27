@@ -2,6 +2,12 @@
 
 One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.42.2 (2026-12-27)
+
+No upgrade needed. Run `bindle update`, then restart Claude Code.
+
+- **Promotions at once all land.** Several promotions into one bindle at the same time (Claude sending three `promote` calls in one turn) could leave changes uncommitted ("commit by hand") and drop memory index lines: each read the index and wrote it back, and they raced for git's index lock. `promote`, `collect` and `outbox add` now take a lock in the bindle's git folder for the write and the commit, so they run one after another. A lock left by a killed run is taken over after two minutes. ([#25](https://github.com/ghaldring9294/bindle/issues/25))
+
 ## 0.42.1 (2026-12-26)
 
 No upgrade needed. Run `bindle update`, then restart Claude Code.
