@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import (  # noqa: E402
-    bindle, contextlib, importlib, io, mock, Path, tempfile, unittest,
+    bindle, contextlib, importlib, io, mock, os, Path, subprocess, tempfile, unittest,
 )
 
 
@@ -146,6 +146,18 @@ class DocsTest(unittest.TestCase):
                 self.assertEqual(release.main(["minor"]), 0)
             self.assertEqual((base / ".claude-plugin" / "plugin.json").read_bytes(), b'{\n  "name": "bindle",\n  "version": "1.3.0"\n}\n')
             self.assertIn(b"## 1.3.0 (", (base / "CHANGELOG.md").read_bytes())
+
+    # Claude Code's own output carries a tick, which `update` relays; in the machine's code page on Windows that
+    # raised an error and stopped the command halfway. A folder name outside that code page does the same.
+    def test_output_to_a_pipe_is_utf8_whatever_the_machines_code_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(os.path.realpath(tmp)) / "a \u2192 b \u2714"
+            folder.mkdir()
+            env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+            env.update({"BINDLE_HOME": str(Path(tmp) / "bindles"), "CLAUDE_CONFIG_DIR": str(Path(tmp) / "config"), "BINDLE_UPDATE_CHECK": "off"})
+            out = subprocess.run([sys.executable, str(bindle.BASE / "bin" / "bindle"), "doctor", str(folder)], env=env, capture_output=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn("a \u2192 b \u2714", out.stdout.decode("utf-8"))
 
     # Typing `bindle` alone is how people discover the commands; an error there is a dead end.
     def test_bare_bindle_prints_every_command(self):

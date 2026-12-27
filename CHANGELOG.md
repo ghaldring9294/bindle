@@ -2,6 +2,12 @@
 
 One entry per release; changes merged since the last one are under Unreleased. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## 0.43.2 (2026-12-27)
+
+No `bindle upgrade` needed.
+
+- **Windows: `bindle update` no longer stops halfway.** Run from Claude Code or with its output piped, the `bindle` command wrote in the machine's code page and failed on a character outside it. `update` relays Claude Code's own output, which carries a tick, so it stopped with a traceback after upgrading and pushing the bindles and before refreshing each global bindle's plugin and the machine line. Output that isn't going to a terminal is now UTF-8.
+
 ## 0.43.1 (2026-12-27)
 
 No `bindle upgrade` needed. The rest of what a review of the code found ([#53](https://github.com/ghaldring9294/bindle/issues/53)).
