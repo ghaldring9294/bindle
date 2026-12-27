@@ -1192,6 +1192,23 @@ class DocsTest(unittest.TestCase):
         for part in ("Git-portable", "Domain-scoped", "Guarded boundaries", "Intentional movement"):
             self.assertIn(f"**{part}:**", guide, part)
 
+    # /bindle is how Claude learns which tools exist and what each takes; the server's schema is what it can
+    # actually call. A tool or argument in one and not the other is a call that fails, or a feature never used.
+    def test_the_bindle_command_names_every_tool_with_the_arguments_the_server_takes(self):
+        import importlib.machinery
+        import re
+        loader = importlib.machinery.SourceFileLoader("bindle_server", str(bindle.BASE / "bin" / "bindle-server"))
+        server = importlib.util.module_from_spec(importlib.util.spec_from_loader("bindle_server", loader))
+        loader.exec_module(server)
+        guide = (bindle.BASE / "commands" / "bindle.md").read_text(encoding="utf-8")
+        written = {m.group(1): {a.strip() for a in m.group(2).split(",") if a.strip()}
+                   for m in re.finditer(r"\*\*([a-z_]+)\*\*\(([^)]*)\)", guide)}
+        for tool in server.TOOLS:
+            schema = tool["inputSchema"]
+            takes = {a if a in schema.get("required", []) else f"{a}?" for a in schema.get("properties", {})}
+            self.assertEqual(written.get(tool["name"]), takes, f"commands/bindle.md and the server disagree on {tool['name']}")
+        self.assertEqual(sorted(written), sorted(t["name"] for t in server.TOOLS))
+
     # AGENTS.md is how an agent finds its way around this repo; a module or script it doesn't name gets
     # reimplemented or missed, and a path that no longer exists sends it looking in the wrong place.
     def test_agents_md_names_every_module_and_script_and_only_real_paths(self):
