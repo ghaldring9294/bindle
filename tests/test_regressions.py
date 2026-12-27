@@ -202,6 +202,23 @@ class ReviewRegressionTest(BindleTest):
         self.assertNotIn("bindle-acme", s.get("extraKnownMarketplaces", {}))
         self.assertNotIn("autoMemoryDirectory", s)
 
+    # A folder copied from Windows to macOS or Linux (or opened in WSL) keeps its Windows paths. Detach left
+    # the memory folder set, so the folder still "wrote to" a bindle that wasn't there and attach refused.
+    def test_detaching_a_bindle_left_on_a_windows_path_frees_the_folder_for_another(self):
+        f = self.folder()
+        old = r"C:\Users\someone\bindles\acme"
+        (f / ".claude").mkdir(exist_ok=True)
+        (f / ".claude" / "settings.local.json").write_text(json.dumps({
+            "extraKnownMarketplaces": {"bindle-acme": {"source": {"source": "directory", "path": old}}},
+            "enabledPlugins": {"acme@bindle-acme": True},
+            "autoMemoryDirectory": old + r"\memory",
+        }), encoding="utf-8")
+        code, out = self.run_cli("detach", old, f)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("autoMemoryDirectory", self.settings(f))
+        code, out = self.run_cli("attach", self.make_bindle("acme"), f, "--writable")
+        self.assertEqual(code, 0, out)
+
     # A failure partway through collect left some items copied and marked collected.
     def test_collect_writes_nothing_when_any_item_fails(self):
         acme, personal = self.make_bindle("acme"), self.make_bindle("personal")

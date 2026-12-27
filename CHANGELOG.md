@@ -2,6 +2,12 @@
 
 One entry per release; changes merged since the last one are under Unreleased. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## Unreleased
+
+No `bindle upgrade` needed.
+
+- **`bindle detach` frees a folder whose bindle was on a Windows path.** A folder copied from Windows to macOS or Linux (or opened in WSL) keeps its Windows paths in its settings. Detaching the bindle by that old path removed the plugin but left the memory folder set, so `bindle attach --writable` kept refusing with "already writes memories to C:\…". Detach now clears it.
+
 ## 0.43.2 (2026-12-27)
 
 No `bindle upgrade` needed.

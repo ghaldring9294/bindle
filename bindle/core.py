@@ -414,6 +414,15 @@ def missing_bindles(settings):
     return [(market, path) for market, path in directory_marketplaces(settings) if not Path(path).exists()]
 
 
+def same_path(a, b):
+    """Whether two path strings name the same place. Settings written on Windows hold backslash paths, which
+    Path can't split on macOS or Linux (a folder copied across, WSL), so those compare as Windows paths."""
+    a, b = str(a), str(b)
+    if re.match(r"^[A-Za-z]:[\\/]", a) and re.match(r"^[A-Za-z]:[\\/]", b):
+        return PureWindowsPath(a) == PureWindowsPath(b)
+    return Path(a) == Path(b)
+
+
 def is_writable(settings, b):
     memory_dir = settings.get("autoMemoryDirectory")
     return bool(memory_dir) and real(memory_dir) == real(b["memory"])
