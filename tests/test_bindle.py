@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -1433,6 +1434,34 @@ class PromotionTest(BindleTest):
         self.assertFalse((self.acme / "outbox/small-prs").exists())  # delivered: the outbox holds only what's waiting
         self.assertEqual(bindle.git(self.personal, "status", "--porcelain"), "")
         self.assertEqual(bindle.git(self.acme, "status", "--porcelain"), "")
+
+    # Claude sends several promote calls in one turn. Unserialized, each read the memory index and wrote it back
+    # (index lines lost) and raced for git's index lock (changes left uncommitted, "commit by hand").
+    def test_promotions_at_once_all_land_and_commit(self):
+        procs = []
+        for i in range(4):
+            draft = self.tmp / f"m{i}.md"
+            draft.write_text(f"---\nname: m{i}\ndescription: d\ntype: feedback\n---\nGeneral {i}.\n", encoding="utf-8")
+            procs.append(subprocess.Popen([sys.executable, str(HERE.parent / "bin" / "bindle"), "promote", str(self.acme), str(draft),
+                                           "--into", str(self.personal), "--name", f"m{i}", "--description", "d"],
+                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8"))
+        for p in procs:
+            out = p.communicate()[0]
+            self.assertEqual(p.returncode, 0, out)
+            self.assertNotIn("Not committed", out)
+        index = (self.personal / "memory/MEMORY.md").read_text(encoding="utf-8")
+        self.assertEqual([i for i in range(4) if f"(m{i}.md)" not in index], [])
+        self.assertEqual(bindle.git(self.personal, "status", "--porcelain"), "")
+
+    # A promotion killed mid-way leaves its lock behind; that must not block every later promotion.
+    def test_a_lock_left_by_a_killed_run_is_taken_over(self):
+        lock = bindle.core.hooks().git_path(self.personal, "bindle.lock")
+        lock.write_text("", encoding="utf-8")
+        old = time.time() - bindle.promote.LOCK_STALE - 1
+        os.utime(lock, (old, old))
+        code, out = self.run_cli("promote", self.acme, self.draft, "--into", self.personal, "--name", "small-prs")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(lock.exists())
 
     # Collected items pile up otherwise; they're already in the target and in git history.
     # Before 0.14, collect left delivered items in the outbox marked "collected"; clean removes those.
