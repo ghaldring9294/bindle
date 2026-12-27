@@ -86,7 +86,8 @@ def build_parser():
     s.set_defaults(fn=cmd_sync)
 
     s = sub.add_parser("update", help="update everything: bindle itself (git pull) and its plugin, every bindle, and global bindles' plugins")
-    s.add_argument("--push", action="store_true", help="also push each bindle the upgrade committed to, if it has a remote")
+    s.add_argument("--push", action=argparse.BooleanOptionalAction, default=True,
+                   help="push each bindle the upgrade committed to, if it has a remote (the default; --no-push leaves that to you)")
     s.add_argument("--after-pull", action="store_true", help=argparse.SUPPRESS)
     s.set_defaults(fn=cmd_update)
 

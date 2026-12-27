@@ -284,7 +284,9 @@ A read-only bindle is **visible, not sealed**: its rules and memory index are sh
   - A plugin installed fresh between releases still gets main as it is, labelled with the last release: Claude Code installs from the marketplace's branch, and only updates wait for a version change. That's accepted; the stamp one patch past the release (above) keeps such a copy and a released one from undoing each other's upgrades.
   - It pulls each bindle (fast-forward only) before upgrading it and skips one it can't bring up to date: two machines upgrading their own copies make competing commits of the same change, and then neither pulls cleanly.
   - A pull that would overwrite an uncommitted change is refused by git, leaving the change as it was.
-  - Pushing upgraded bindles stays the person's call (`--push`). It is sync's own push (fetch first, the rewritten-history check, the secret check), since it sends every unpushed commit in the bindle, not only the upgrade's.
+  - It pushes each bindle it upgraded, unless told `--no-push`. Pushing used to be the person's call, and an upgrade left unpushed is how two machines came to make the same upgrade commit. It is sync's own push (fetch first, the rewritten-history check, the secret check), since it sends every unpushed commit in the bindle, not only the upgrade's.
+  - An update is only the update: it commits the managed files and nothing else, so unsaved memories and notes are left for sync.
+  - The session check's notice carries the offer Claude should make (update now, then restart), so a person gets it in any session, not only one where Claude has read `/bindle`. It offers; it never updates unasked, since an update pushes and ends with a restart.
 - **`install` only links** the CLI onto `PATH`; the plugin provides `/bindle`, `/bindle:promote` and the session check.
   - `--cleanup` removes what the pre-plugin install put in `~/.claude`: links into bindle's old `global/` folder (dangling since the move) or copies it marked, never anything else there.
   - `doctor` warns when those remain, and when bindle's own plugin isn't enabled, since adding its marketplace alone doesn't install it.

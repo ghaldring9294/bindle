@@ -232,8 +232,14 @@ def refresh_tags(repo, max_age=86400):
     return background_git(["-C", str(repo), "fetch", "-q", "--force", "--tags", "origin"])
 
 
+UPDATE_OFFER = ("Offer to update now. On a yes, call the bindle `update` tool (in a terminal: `bindle update`): it "
+                "updates bindle's plugin, upgrades every bindle on this machine and pushes those upgrades, so other "
+                "machines get them. Then ask the person to restart Claude Code.")
+
+
 def update_notes():
-    """The session check's lines about bindle itself: a newer release to pull, or bindles due for `bindle upgrade`."""
+    """The session check's lines about bindle itself: a newer release to pull, or bindles due for an upgrade. Each
+    carries the offer Claude should make, so it's made in any session, not only one that has read /bindle."""
     if os.environ.get("BINDLE_UPDATE_CHECK") != "off":
         if (BASE / ".git").exists():
             refresh_tags(BASE)
@@ -242,14 +248,13 @@ def update_notes():
             refresh_release_list()
             release = listed_release()
         if release:  # pull first: upgrading from an old copy would put old hooks back
-            return [f"bindle: {release} is available (this is {VERSION}); bindle update"]
+            return [f"bindle: {release} is available (this is {VERSION}). {UPDATE_OFFER}"]
     found = known_bindles()[0].values()
     newer = sorted(f"{b['name']} ({b['files_from']})" for b in found if from_newer_bindle(b))
     if newer:
-        return [f"bindle: {', '.join(newer)} were upgraded by a newer bindle elsewhere; this is {VERSION}: "
-                f"bindle update"]
+        return [f"bindle: {', '.join(newer)} were upgraded by a newer bindle elsewhere; this is {VERSION}. {UPDATE_OFFER}"]
     due = sorted(b["name"] for b in found if upgrade_due(b))
-    return [f"bindle: {', '.join(due)} {'needs' if len(due) == 1 else 'need'} an upgrade; bindle upgrade --all"] if due else []
+    return [f"bindle: {', '.join(due)} {'needs' if len(due) == 1 else 'need'} an upgrade. {UPDATE_OFFER}"] if due else []
 
 
 def cmd_session_check(args):

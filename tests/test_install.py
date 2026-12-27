@@ -357,15 +357,15 @@ class UpdateTest(InstallCase):
             f.write("# older\n")
         bindle.git(b, "commit", "-qam", "older hook"); bindle.git(b, "push", "-q")
         head = bindle.git(remote, "rev-parse", "HEAD")
-        code, out = self.run_cli("update", "--after-pull")
+        code, out = self.run_cli("update", "--after-pull", "--no-push")
         self.assertEqual(code, 0, out)
         self.assertEqual((b / "hooks/run").read_bytes(), (bindle.TEMPLATE / "hooks/run").read_bytes())
         self.assertIn(f"git -C {b} push", out)
-        self.assertEqual(bindle.git(remote, "rev-parse", "HEAD"), head)  # not pushed without --push
+        self.assertEqual(bindle.git(remote, "rev-parse", "HEAD"), head)  # --no-push leaves the push to the person
         with open(b / "hooks/run", "a", encoding="utf-8") as f:
             f.write("# older again\n")
         bindle.git(b, "commit", "-qam", "older again")
-        code, out = self.run_cli("update", "--after-pull", "--push")
+        code, out = self.run_cli("update", "--after-pull")  # pushing is the default: an upgrade left on one machine gets made again on another
         self.assertEqual(code, 0, out)
         self.assertEqual(bindle.git(remote, "rev-parse", "HEAD"), bindle.git(b, "rev-parse", "HEAD"))
 
@@ -534,7 +534,9 @@ class SessionCheckTest(InstallCase):
         with open(self.acme / "hooks/run", "a", encoding="utf-8") as f:
             f.write("# older copy\n")
         message = json.loads(self.hook(self.folder("downloads")).stdout)["systemMessage"]
-        self.assertIn("bindle: acme needs an upgrade; bindle upgrade --all", message)
+        self.assertIn("bindle: acme needs an upgrade.", message)
+        self.assertIn("Offer to update now", message)  # Claude makes the offer in any session, /bindle read or not
+        self.assertIn("`update` tool", message)
         self.run_cli("upgrade", "--all")
         self.assertEqual(self.hook(self.folder("downloads")).stdout, "")
 
