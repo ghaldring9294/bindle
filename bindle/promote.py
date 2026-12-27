@@ -5,7 +5,6 @@ source's outbox and records a hash of the approved content. `collect` validates 
 unchanged, no paths outside its folder, no symlinks), checks again, and copies it into the target only once
 every destination is known to be free.
 """
-import contextlib
 import datetime
 import difflib
 import hashlib
@@ -13,10 +12,9 @@ import os
 import re
 import shutil
 import sys
-import time
 from pathlib import Path
 
-from .core import BindleError, find_bindle, quote, ref, git, hooks, known_bindles, load_bindle, read_json, real, write_json, write_text
+from .core import BindleError, find_bindle, quote, ref, git, hooks, known_bindles, load_bindle, locked, read_json, real, write_json, write_text
 
 KINDS = {"memory": "memory", "skill": "skills", "command": "commands", "note": "notes"}
 INBOX_HEADER = "# Inbox\n\nNotes sent from other domains, oldest first. Remove each one once it's handled.\n"
@@ -237,40 +235,6 @@ def describe_hits(hits):
     if any(what == "possible secret" for _, what in hits):
         lines.append("A possible secret can't be promoted: take it out, and keep it in a password manager or vault.")
     return "\n".join(lines)
-
-
-LOCK_WAIT, LOCK_STALE = 30, 120  # seconds: how long to wait for another promotion, and when its lock counts as abandoned
-
-
-@contextlib.contextmanager
-def locked(root):
-    """One change to a bindle at a time. Promotions run side by side (several tool calls in one turn) each read the
-    memory index, write it back and commit; unserialized, index lines are lost and git's own index lock fails the commits."""
-    lock = hooks().git_path(root, "bindle.lock")
-    if lock is None:  # not a git repo: nothing to commit, so nothing to serialize
-        yield
-        return
-    deadline = time.time() + LOCK_WAIT
-    while True:
-        try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            break
-        except (FileExistsError, PermissionError):  # PermissionError: Windows, while the holder is deleting it
-            try:
-                if time.time() - lock.stat().st_mtime > LOCK_STALE:
-                    lock.unlink()  # left by a run that was killed
-                    continue
-            except OSError:
-                continue  # released between the two calls
-            if time.time() > deadline:
-                raise BindleError(f"Another bindle command is changing {root} (waited {LOCK_WAIT}s); nothing written. "
-                                  f"Try again, or delete {lock} if nothing else is running.")
-            time.sleep(0.05)
-    try:
-        yield
-    finally:
-        with contextlib.suppress(OSError):
-            lock.unlink()
 
 
 def commit(root, message, *paths):

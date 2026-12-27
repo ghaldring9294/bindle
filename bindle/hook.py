@@ -6,6 +6,7 @@ bindles folder) and runs `bin/bindle-hook session-start|rules|session-end`, with
 the bindle's folder and CLAUDE_PROJECT_DIR set to the folder the session started in. Standard library
 only, Python 3.9+. A hook must never fail or block a session, so every entry point swallows errors.
 """
+import contextlib
 import datetime
 import json
 import os
@@ -14,6 +15,7 @@ import signal
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 # A value that looks like a credential: a keyword (case-insensitive, inside longer names such as
@@ -305,6 +307,57 @@ class Log:
                     f.write(line + "\n")
             except OSError:
                 pass
+
+
+LOCK_WAIT = 30      # seconds a command waits for another change to the same bindle
+HOOK_LOCK_WAIT = 2  # a hook must not hold up a session: it skips its sync instead, and the next one catches up
+LOCK_STALE = 60     # a lock older than this was left by a run that was killed (the longest hook runs 30 seconds)
+
+
+class Busy(Exception):
+    """Another session or command holds the bindle's lock."""
+
+
+@contextlib.contextmanager
+def locked(root, wait=LOCK_WAIT):
+    """One change to a bindle at a time: sync in every session that starts or ends, promotion and upgrade all run git
+    in it. Side by side they fail on git's index lock, drop each other's memory index lines and rebase over each
+    other. Raises Busy when the lock isn't free within `wait` seconds."""
+    lock = git_path(root, "bindle.lock")
+    if lock is None:  # not a git repo: nothing to commit, so nothing to serialize
+        yield
+        return
+    deadline = time.time() + wait
+    while True:
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except (FileExistsError, PermissionError):  # PermissionError: Windows, while the holder is deleting it
+            try:
+                if time.time() - lock.stat().st_mtime > LOCK_STALE:
+                    lock.unlink()
+                    continue
+            except OSError:
+                continue  # released between the two calls
+            if time.time() > deadline:
+                raise Busy(str(lock))
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            lock.unlink()
+
+
+def synced(root, log, *steps, wait=HOOK_LOCK_WAIT):
+    """Run sync steps (sync_push, push_explicit, sync_pull) while holding the bindle's lock. When something else
+    holds it, skip: it is doing the same work, or the next session start catches up."""
+    try:
+        with locked(root, wait):
+            for step in steps:
+                step(root, log)
+    except Busy:
+        log.say("another session or bindle command is changing this bindle; sync skipped this time")
 
 
 def sync_pull(root, log):
@@ -626,13 +679,9 @@ def main(argv):
             ended = (last_run_problems(root, label="session-end") or []) if sync_enabled(root) else []
             changed_code, before = [], git_out(root, "rev-parse", "HEAD")
             if sync_enabled(root):
-                if writable_here(root, project_dir):
-                    # A session that ended without SessionEnd (a closed app, a killed terminal) leaves memories
-                    # uncommitted; commit and push them before anything else.
-                    sync_push(root, log)
-                else:
-                    push_explicit(root, log)
-                sync_pull(root, log)
+                # A session that ended without SessionEnd (a closed app, a killed terminal) leaves memories
+                # uncommitted; in the writable bindle, commit and push them before anything else.
+                synced(root, log, sync_push if writable_here(root, project_dir) else push_explicit, sync_pull)
             after = git_out(root, "rev-parse", "HEAD")
             if before and after and before != after:  # code the remote brought in, by a pull or a rebase
                 changed = git_out(root, "diff", "--name-only", f"{before}..{after}", "--", *CODE_PATHS) or ""
@@ -673,7 +722,7 @@ def main(argv):
         elif command == "session-end":
             if sync_enabled(root) and writable_here(root, project_dir):
                 before = git_out(root, "rev-parse", "HEAD")
-                sync_push(root, log)
+                synced(root, log, sync_push)
                 after = git_out(root, "rev-parse", "HEAD")
                 changed = git_out(root, "diff", "--name-only", f"{before}..{after}", "--", *CODE_PATHS) if before and after and before != after else ""
                 if changed:  # a rebase brought in code; the next session start shows this

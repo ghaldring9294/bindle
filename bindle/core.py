@@ -5,6 +5,7 @@ bindles on in its .claude/settings.local.json: every attached bindle is on there
 writable (new memories land in its memory/ folder). bindle keeps only an index of where bindles live (~/bindles/registry.json)
 and where bindle itself lives (~/bindles/bindle.path, which each bindle's hooks/run reads); it reads and writes those settings. Standard library only; Python 3.9+.
 """
+import contextlib
 import json
 import os
 import re
@@ -41,6 +42,19 @@ def hooks():
     """bindle/hook.py, so the CLI and every bindle's hooks share one implementation."""
     from . import hook
     return hook
+
+
+@contextlib.contextmanager
+def locked(root):
+    """Hold a bindle's lock for a command that changes it (promotion, upgrade); see hook.locked. A command waits,
+    then refuses, where a hook skips."""
+    h = hooks()
+    try:
+        with h.locked(root, h.LOCK_WAIT):
+            yield
+    except h.Busy as e:
+        raise BindleError(f"Another session or bindle command is changing {root} (waited {h.LOCK_WAIT}s); nothing written. "
+                          f"Try again, or delete {e} if nothing else is running.")
 
 
 def read_json(path):

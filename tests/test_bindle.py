@@ -1476,7 +1476,7 @@ class PromotionTest(BindleTest):
     def test_a_lock_left_by_a_killed_run_is_taken_over(self):
         lock = bindle.core.hooks().git_path(self.personal, "bindle.lock")
         lock.write_text("", encoding="utf-8")
-        old = time.time() - bindle.promote.LOCK_STALE - 1
+        old = time.time() - bindle.core.hooks().LOCK_STALE - 1
         os.utime(lock, (old, old))
         code, out = self.run_cli("promote", self.acme, self.draft, "--into", self.personal, "--name", "small-prs")
         self.assertEqual(code, 0, out)
@@ -2717,6 +2717,51 @@ class SyncTest(BindleTest):
 
     def hook(self, bindle_root, folder, script):
         return self.run_bindle_hook(bindle_root, folder, script.replace(".sh", ""))
+
+    # Several sessions start at once (two terminals, a session and its resume). Each used to commit, rebase and
+    # push the same bindle side by side: git's index lock failed some, and the person saw sync problems for nothing.
+    def test_sessions_starting_at_once_sync_without_problems(self):
+        (self.laptop / "memory/fact.md").write_text("ion cannon ready\n", encoding="utf-8")
+        bindle.core.write_bindle_path(always=True)
+        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(self.laptop), "CLAUDE_PROJECT_DIR": str(self.laptop_folder)}
+        procs = [subprocess.Popen([git_bash(), (self.laptop / "hooks/run").as_posix(), "session-start"], env=env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8") for _ in range(4)]
+        outs = [p.communicate()[0] for p in procs]
+        self.assertEqual([o for o in outs if "problem" in o], [])
+        self.assertEqual(bindle.core.hooks().last_run_problems(self.laptop), [])
+        self.assertIn("memory/fact.md", bindle.git(self.remote, "ls-tree", "-r", "--name-only", "HEAD"))
+        self.assertEqual(bindle.git(self.laptop, "status", "--porcelain"), "")
+
+    # A hook must never hold up a session: while a promotion or another session holds the bindle, sync skips
+    # and says so in the sync log, and the next session start catches up.
+    def test_a_session_start_skips_sync_while_the_bindle_is_being_changed(self):
+        (self.laptop / "memory/fact.md").write_text("ion cannon ready\n", encoding="utf-8")
+        h = bindle.core.hooks()
+        with h.locked(self.laptop):
+            started = time.time()
+            self.assertEqual(self.hook(self.laptop, self.laptop_folder, "session-start.sh").returncode, 0)
+            self.assertLess(time.time() - started, 15)
+        self.assertNotIn("memory/fact.md", bindle.git(self.remote, "ls-tree", "-r", "--name-only", "HEAD"))
+        self.assertIn("sync skipped this time", h.git_path(self.laptop, "bindle-sync.log").read_text(encoding="utf-8"))
+        self.assertEqual(h.last_run_problems(self.laptop), [])
+        self.hook(self.laptop, self.laptop_folder, "session-start.sh")
+        self.assertIn("memory/fact.md", bindle.git(self.remote, "ls-tree", "-r", "--name-only", "HEAD"))
+
+    # A command is something the person asked for, so it waits for the lock and then refuses with the reason,
+    # leaving the bindle untouched, where a hook would skip quietly.
+    def test_an_upgrade_refuses_while_the_bindle_is_being_changed(self):
+        h = bindle.core.hooks()
+        with open(self.laptop / "hooks/run", "a", encoding="utf-8") as f:
+            f.write("# drifted\n")
+        wait, h.LOCK_WAIT = h.LOCK_WAIT, 0.2
+        try:
+            with h.locked(self.laptop):
+                code, out = self.run_cli("upgrade", self.laptop)
+        finally:
+            h.LOCK_WAIT = wait
+        self.assertNotEqual(code, 0)
+        self.assertIn("is changing", out)
+        self.assertIn("# drifted", (self.laptop / "hooks/run").read_text(encoding="utf-8"))
 
     # The point of sync: a memory saved on one machine is there at the next session on the other.
     def test_a_memory_saved_on_one_machine_reaches_the_other(self):

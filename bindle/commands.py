@@ -515,11 +515,7 @@ def cmd_sync(args):
         # one, push an explicit-writes one's commits, then pull every bindle that's on.
         print(f"{b['name']}:")
         log = h.Log(b["root"], echo=False)
-        if is_writable(settings, b):
-            h.sync_push(b["root"], log)
-        else:
-            h.push_explicit(b["root"], log)
-        h.sync_pull(b["root"], log)
+        h.synced(b["root"], log, h.sync_push if is_writable(settings, b) else h.push_explicit, h.sync_pull, wait=h.LOCK_WAIT)
         for line in log.lines:
             print(f"  {line}")
     return 0
@@ -538,11 +534,7 @@ def sync_all():
     for b in sorted(found.values(), key=lambda b: b["name"]):
         print(f"{b['name']}:")
         log = h.Log(b["root"], echo=False)
-        if b["writes"] == "implicit":
-            h.sync_push(b["root"], log)
-        else:
-            h.push_explicit(b["root"], log)
-        h.sync_pull(b["root"], log)
+        h.synced(b["root"], log, h.sync_push if b["writes"] == "implicit" else h.push_explicit, h.sync_pull, wait=h.LOCK_WAIT)
         for line in log.lines or ["up to date"]:
             print(f"  {line}")
     return 0
