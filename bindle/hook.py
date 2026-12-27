@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Hooks for a bindle, and the one implementation of the logic the bindle CLI shares with them.
 
-Managed by bindle: copied byte for byte into every bindle (`bindle doctor` flags a copy that differs).
-Claude Code runs it as `bindle_hook.py session-start|rules|session-end` with CLAUDE_PLUGIN_ROOT set to
+It lives only here, in bindle. A bindle's `hooks/run` finds this copy of bindle (through bindle.path in the
+bindles folder) and runs `bin/bindle-hook session-start|rules|session-end`, with CLAUDE_PLUGIN_ROOT set to
 the bindle's folder and CLAUDE_PROJECT_DIR set to the folder the session started in. Standard library
 only, Python 3.9+. A hook must never fail or block a session, so every entry point swallows errors.
 """
+import contextlib
 import datetime
 import json
 import os
@@ -14,6 +15,7 @@ import signal
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 # A value that looks like a credential: a keyword (case-insensitive, inside longer names such as
@@ -305,6 +307,77 @@ class Log:
                     f.write(line + "\n")
             except OSError:
                 pass
+
+
+LOCK_WAIT = 30      # seconds a command waits for another change to the same bindle
+HOOK_LOCK_WAIT = 2  # a hook must not hold up a session: it skips its sync instead, and the next one catches up
+LOCK_STALE = 60     # a lock older than this was left by a run that was killed (the longest hook runs 30 seconds)
+
+
+class Busy(Exception):
+    """Another session or command holds the bindle's lock."""
+
+
+def clear_stale_lock(lock):
+    """Remove a lock a killed run left behind; True when this call removed it. It is moved aside first, which only
+    one of several waiters can do, and put back if it turns out to be the fresh lock of a waiter that got there first:
+    otherwise two waiters that both saw the stale lock would both end up holding the bindle."""
+    try:
+        seen = lock.stat()
+        if time.time() - seen.st_mtime <= LOCK_STALE:
+            return False
+        aside = lock.with_name(f"{lock.name}.{os.getpid()}")
+        os.replace(lock, aside)
+        if aside.stat().st_mtime_ns != seen.st_mtime_ns:
+            os.rename(aside, lock)
+            return False
+        aside.unlink()
+        return True
+    except OSError:
+        return False
+
+
+@contextlib.contextmanager
+def locked(root, wait=LOCK_WAIT):
+    """One change to a bindle at a time: sync in every session that starts or ends, promotion and upgrade all run git
+    in it. Side by side they fail on git's index lock, drop each other's memory index lines and rebase over each
+    other. Raises Busy when the lock isn't free within `wait` seconds."""
+    lock = git_path(root, "bindle.lock")
+    if lock is None:  # not a git repo: nothing to commit, so nothing to serialize
+        yield
+        return
+    deadline, mine = time.time() + wait, f"{os.getpid()} {time.time_ns()}"
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, mine.encode())
+            os.close(fd)
+            break
+        # PermissionError: Windows, while the holder is deleting it; or a git folder this user can't write to
+        except (FileExistsError, PermissionError):
+            if clear_stale_lock(lock):
+                continue
+            if time.time() > deadline:
+                raise Busy(str(lock))
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        # Only its own: a run paused past LOCK_STALE (a laptop asleep) had its lock taken over, and this one is another's.
+        with contextlib.suppress(OSError):
+            if lock.read_text() == mine:
+                lock.unlink()
+
+
+def synced(root, log, *steps, wait=HOOK_LOCK_WAIT):
+    """Run sync steps (sync_push, push_explicit, sync_pull) while holding the bindle's lock. When something else
+    holds it, skip: it is doing the same work, or the next session start catches up."""
+    try:
+        with locked(root, wait):
+            for step in steps:
+                step(root, log)
+    except Busy:
+        log.say("another session or bindle command is changing this bindle; sync skipped this time")
 
 
 def sync_pull(root, log):
@@ -614,7 +687,9 @@ def rules_text(root):
 # ---------- entry point ----------
 
 def main(argv):
-    root = os.environ.get("CLAUDE_PLUGIN_ROOT") or str(Path(__file__).resolve().parent.parent)
+    root = os.environ.get("CLAUDE_PLUGIN_ROOT")
+    if not root:  # Claude Code sets it to the bindle whose hook this is
+        return 0
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     command = argv[1] if len(argv) > 1 else ""
     log = Log(root, label=command)
@@ -624,13 +699,9 @@ def main(argv):
             ended = (last_run_problems(root, label="session-end") or []) if sync_enabled(root) else []
             changed_code, before = [], git_out(root, "rev-parse", "HEAD")
             if sync_enabled(root):
-                if writable_here(root, project_dir):
-                    # A session that ended without SessionEnd (a closed app, a killed terminal) leaves memories
-                    # uncommitted; commit and push them before anything else.
-                    sync_push(root, log)
-                else:
-                    push_explicit(root, log)
-                sync_pull(root, log)
+                # A session that ended without SessionEnd (a closed app, a killed terminal) leaves memories
+                # uncommitted; in the writable bindle, commit and push them before anything else.
+                synced(root, log, sync_push if writable_here(root, project_dir) else push_explicit, sync_pull)
             after = git_out(root, "rev-parse", "HEAD")
             if before and after and before != after:  # code the remote brought in, by a pull or a rebase
                 changed = git_out(root, "diff", "--name-only", f"{before}..{after}", "--", *CODE_PATHS) or ""
@@ -671,7 +742,7 @@ def main(argv):
         elif command == "session-end":
             if sync_enabled(root) and writable_here(root, project_dir):
                 before = git_out(root, "rev-parse", "HEAD")
-                sync_push(root, log)
+                synced(root, log, sync_push)
                 after = git_out(root, "rev-parse", "HEAD")
                 changed = git_out(root, "diff", "--name-only", f"{before}..{after}", "--", *CODE_PATHS) if before and after and before != after else ""
                 if changed:  # a rebase brought in code; the next session start shows this

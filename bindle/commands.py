@@ -1,4 +1,5 @@
 """install, new, attach, detach, sync, doctor and the session check."""
+import contextlib
 import filecmp
 import json
 import os
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from . import global_rules, machine
 from .promote import private_terms
-from .core import (AUDIT_HINT, BASE, WINDOWS, HOOK_OUTPUT_LIMIT, LAYOUT, MANAGED, NAME_RE, RULES_LIMIT, TEMPLATE, VERSION, BindleError, check_folder,
+from .core import (AUDIT_HINT, BASE, WINDOWS, HOOK_OUTPUT_LIMIT, LAYOUT, MANAGED, NAME_RE, RULES_LIMIT, TEMPLATE, VERSION, FILES_VERSION, BindleError, check_folder,
                    claude, declared_bindles, directory_marketplaces, enclosing_repo_problems,
                    exclude_from_enclosing_repo, bindles_home, domains, quote, ref, set_domain, extra_code, what_loads, find_bindle, known_bindles, register, git, git_health, name_problems, hooks, is_writable, last_sync, user_settings_path, load_bindle,
                    lock_is_exact, lock_rules, missing_bindles, plugin_id, read_json, real, secret_hits, set_lock,
@@ -163,11 +164,60 @@ def upgrade_due(b):
     return bool(managed_drift(b)) or ((b["layout"] or 1) <= LAYOUT and b["layout"] != LAYOUT)
 
 
+def newest_if_newer(tags):
+    newest = max((t for t in map(version_tuple, tags) if t), default=None)
+    return ".".join(map(str, newest)) if newest and newest > version_tuple(VERSION) else None
+
+
 def newer_release(repo):
     """The newest vX.Y.Z tag in bindle's own repo, when it's newer than this copy. Local only; refresh_tags fetches."""
-    tags = [version_tuple(t) for t in (hooks().git_out(repo, "tag", "--list", "v*") or "").split()]
-    newest = max((t for t in tags if t), default=None)
-    return ".".join(map(str, newest)) if newest and newest > version_tuple(VERSION) else None
+    h = hooks()  # only tags on the branch update follows: one elsewhere is a release update would never reach
+    on = ("--merged", "@{upstream}") if h.has_upstream(repo) else ()
+    return newest_if_newer((h.git_out(repo, "tag", "--list", "v*", *on) or "").split())
+
+
+def marketplace_clone():
+    """Claude Code's own clone of bindle's marketplace. A plugin install is a copy without git, so this is the one
+    place on the machine that knows bindle's remote."""
+    clone = user_settings_path().parent / "plugins" / "marketplaces" / "bindle"
+    return clone if (clone / ".git").exists() else None
+
+
+def release_list():
+    return bindles_home() / "release-tags"
+
+
+def listed_release():
+    """For a plugin install: the newest release the remote listed (refresh_release_list), when newer than this copy."""
+    listed, answer = release_list(), release_list().with_suffix(".new")
+    with contextlib.suppress(OSError):
+        # An empty answer is a run that failed (offline) or hasn't finished; one a few seconds old is complete.
+        if answer.stat().st_size and time.time() - answer.stat().st_mtime > 5:
+            os.replace(answer, listed)
+    text = listed.read_text(encoding="utf-8", errors="ignore") if listed.is_file() else ""
+    return newest_if_newer(re.findall(r"refs/tags/(v[0-9.]+)$", text, re.M))
+
+
+def refresh_release_list(max_age=86400):
+    """For a plugin install: ask bindle's remote for its release tags in the background, at most once a day, and
+    keep the answer in the bindles folder. It only reads the remote: nothing is fetched into Claude Code's clone,
+    which isn't bindle's to change. Returns the process. Before this, a plugin install never heard of a release."""
+    clone, listed = marketplace_clone(), release_list()
+    if clone is None or (listed.exists() and time.time() - listed.stat().st_mtime < max_age):
+        return None
+    listed.parent.mkdir(parents=True, exist_ok=True)
+    # Into a second file, which listed_release moves into place: written straight to the list, a run that fails
+    # (offline) would empty it, and the release it named would go unmentioned.
+    with open(listed.with_suffix(".new"), "w", encoding="utf-8") as out:
+        return background_git(["-C", str(clone), "ls-remote", "--tags", "--refs", "origin", "v*"], stdout=out)
+
+
+def background_git(args, stdout=subprocess.DEVNULL):
+    """A git network call the session doesn't wait for; offline, it fails quietly and is tried again next time."""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    env.setdefault("GIT_SSH_COMMAND", "ssh -o ConnectTimeout=5 -o BatchMode=yes")
+    detach = {"creationflags": 0x00000008} if WINDOWS else {"start_new_session": True}  # DETACHED_PROCESS
+    return subprocess.Popen(["git", *args], env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.DEVNULL, **detach)
 
 
 def refresh_tags(repo, max_age=86400):
@@ -178,18 +228,18 @@ def refresh_tags(repo, max_age=86400):
         return None
     if stamp.exists() and time.time() - stamp.stat().st_mtime < max_age:
         return None
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-    env.setdefault("GIT_SSH_COMMAND", "ssh -o ConnectTimeout=5 -o BatchMode=yes")
-    detach = {"creationflags": 0x00000008} if WINDOWS else {"start_new_session": True}  # DETACHED_PROCESS
-    return subprocess.Popen(["git", "-C", str(repo), "fetch", "-q", "--force", "--tags", "origin"], env=env,
-                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **detach)
+    return background_git(["-C", str(repo), "fetch", "-q", "--force", "--tags", "origin"])
 
 
 def update_notes():
     """The session check's lines about bindle itself: a newer release to pull, or bindles due for `bindle upgrade`."""
     if os.environ.get("BINDLE_UPDATE_CHECK") != "off":
-        refresh_tags(BASE)
-        release = newer_release(BASE)
+        if (BASE / ".git").exists():
+            refresh_tags(BASE)
+            release = newer_release(BASE)
+        else:  # installed as a plugin: a copy without git
+            refresh_release_list()
+            release = listed_release()
         if release:  # pull first: upgrading from an old copy would put old hooks back
             return [f"bindle: {release} is available (this is {VERSION}); bindle update"]
     found = known_bindles()[0].values()
@@ -287,7 +337,7 @@ def cmd_new(args):
         raise BindleError(f"{dest} already exists and isn't empty.")
     copy_template(dest, name)
     meta = read_json(dest / "bindle.json")
-    meta.update({"sync": bool(args.sync), "audience": args.audience, "writes": args.writes, "bindle_version": VERSION})
+    meta.update({"sync": bool(args.sync), "audience": args.audience, "writes": args.writes, "bindle_version": FILES_VERSION})
     write_json(dest / "bindle.json", meta)
 
     excluded = exclude_from_enclosing_repo(dest)
@@ -515,11 +565,7 @@ def cmd_sync(args):
         # one, push an explicit-writes one's commits, then pull every bindle that's on.
         print(f"{b['name']}:")
         log = h.Log(b["root"], echo=False)
-        if is_writable(settings, b):
-            h.sync_push(b["root"], log)
-        else:
-            h.push_explicit(b["root"], log)
-        h.sync_pull(b["root"], log)
+        h.synced(b["root"], log, h.sync_push if is_writable(settings, b) else h.push_explicit, h.sync_pull, wait=h.LOCK_WAIT)
         for line in log.lines:
             print(f"  {line}")
     return 0
@@ -538,11 +584,7 @@ def sync_all():
     for b in sorted(found.values(), key=lambda b: b["name"]):
         print(f"{b['name']}:")
         log = h.Log(b["root"], echo=False)
-        if b["writes"] == "implicit":
-            h.sync_push(b["root"], log)
-        else:
-            h.push_explicit(b["root"], log)
-        h.sync_pull(b["root"], log)
+        h.synced(b["root"], log, h.sync_push if b["writes"] == "implicit" else h.push_explicit, h.sync_pull, wait=h.LOCK_WAIT)
         for line in log.lines or ["up to date"]:
             print(f"  {line}")
     return 0

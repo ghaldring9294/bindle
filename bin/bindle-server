@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
-from bindle.core import VERSION, BindleError  # noqa: E402
+from bindle.core import VERSION, BindleError, write_bindle_path  # noqa: E402
 from bindle.commands import (cmd_attach, cmd_detach, cmd_doctor, cmd_list,  # noqa: E402
                              cmd_new, cmd_sync)
 from bindle.promote import (cmd_collect, cmd_outbox_add, cmd_outbox_clean,  # noqa: E402
@@ -186,7 +186,8 @@ TOOLS = [
         "name": "promote",
         "description": (
             "Copy an approved, general draft from one bindle into another on this machine, "
-            "after checking for private terms and secrets; or remove an item from it. The only way to change "
+            "after checking for private terms and secrets; or remove an item from it. It commits the target and, "
+            "when the target has sync on, pushes it. The only way to change "
             "a bindle that's read-only here (such as craft): any file in it, including rules.md and agents. "
             "Use with the /bindle:promote skill."
         ),
@@ -398,6 +399,7 @@ def call_tool(name, arguments):
     old_stdout = sys.stdout
     sys.stdout = buf = io.StringIO()
     try:
+        write_bindle_path()  # only when it's missing or stale, as for any command
         args = build_args(name, arguments or {})
         code = fn(args) or 0
         output = buf.getvalue()

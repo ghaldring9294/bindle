@@ -5,7 +5,6 @@ source's outbox and records a hash of the approved content. `collect` validates 
 unchanged, no paths outside its folder, no symlinks), checks again, and copies it into the target only once
 every destination is known to be free.
 """
-import contextlib
 import datetime
 import difflib
 import hashlib
@@ -13,10 +12,9 @@ import os
 import re
 import shutil
 import sys
-import time
 from pathlib import Path
 
-from .core import BindleError, find_bindle, quote, ref, git, hooks, known_bindles, load_bindle, read_json, real, write_json, write_text
+from .core import BindleError, find_bindle, quote, ref, git, hooks, known_bindles, load_bindle, locked, read_json, real, write_json, write_text
 
 KINDS = {"memory": "memory", "skill": "skills", "command": "commands", "note": "notes"}
 INBOX_HEADER = "# Inbox\n\nNotes sent from other domains, oldest first. Remove each one once it's handled.\n"
@@ -24,6 +22,7 @@ SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 # A "file" is any other file in the target, named by its path there (rules.md, agents/x.md); promotion only, not the outbox.
 PROMOTE_KINDS = [*KINDS, "file"]
 PATH_PART_RE = re.compile(r"^[A-Za-z0-9_.][A-Za-z0-9_.-]*$")
+WINDOWS_DEVICE_RE = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.I)
 BINDLES_OWN = ("bindle.json", "private-terms.txt", "hooks", "outbox")  # bindle's machinery, never promoted into
 # Settings, plugin manifest and MCP servers act in every session where the bindle is on: promotable once the person accepts that.
 RUNS_IN_SESSIONS = (".claude", ".claude-plugin", ".mcp.json")
@@ -35,7 +34,7 @@ def private_terms(b):
     f = b["root"] / "private-terms.txt"
     if not f.exists():
         return []
-    return [t.strip() for t in f.read_text(encoding="utf-8").splitlines() if t.strip() and not t.strip().startswith("#")]
+    return [t.strip() for t in f.read_text(encoding="utf-8-sig").splitlines() if t.strip() and not t.strip().startswith("#")]
 
 
 def terms_in(text, terms):
@@ -123,7 +122,7 @@ def bindle_lines(b):
         if rel.split("/")[0] in LEAK_SKIP or not f.is_file():
             continue
         yield rel, None, rel
-        for n, line in enumerate(f.read_bytes().decode("utf-8", errors="ignore").splitlines(), 1):
+        for n, line in enumerate(hooks().as_text(f.read_bytes()).splitlines(), 1):
             yield rel, n, line
 
 
@@ -222,7 +221,7 @@ def leak_hits(b, slug, description, src, allowed=(), terms=True):
     for f in draft_files(src):
         rel = src.name if src.is_file() else f"{src.name}/{f.relative_to(src).as_posix()}"
         hits += [(f"file name {rel}", t) for t in terms_in(rel, terms)]
-        text = f.read_bytes().decode("utf-8", errors="ignore")
+        text = hooks().as_text(f.read_bytes())
         hits += [(rel, t) for t in terms_in(text, terms)]
         if hooks().looks_secret(text):
             hits.append((rel, "possible secret"))
@@ -239,40 +238,6 @@ def describe_hits(hits):
     return "\n".join(lines)
 
 
-LOCK_WAIT, LOCK_STALE = 30, 120  # seconds: how long to wait for another promotion, and when its lock counts as abandoned
-
-
-@contextlib.contextmanager
-def locked(root):
-    """One change to a bindle at a time. Promotions run side by side (several tool calls in one turn) each read the
-    memory index, write it back and commit; unserialized, index lines are lost and git's own index lock fails the commits."""
-    lock = hooks().git_path(root, "bindle.lock")
-    if lock is None:  # not a git repo: nothing to commit, so nothing to serialize
-        yield
-        return
-    deadline = time.time() + LOCK_WAIT
-    while True:
-        try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            break
-        except (FileExistsError, PermissionError):  # PermissionError: Windows, while the holder is deleting it
-            try:
-                if time.time() - lock.stat().st_mtime > LOCK_STALE:
-                    lock.unlink()  # left by a run that was killed
-                    continue
-            except OSError:
-                continue  # released between the two calls
-            if time.time() > deadline:
-                raise BindleError(f"Another bindle command is changing {root} (waited {LOCK_WAIT}s); nothing written. "
-                                  f"Try again, or delete {lock} if nothing else is running.")
-            time.sleep(0.05)
-    try:
-        yield
-    finally:
-        with contextlib.suppress(OSError):
-            lock.unlink()
-
-
 def commit(root, message, *paths):
     git(root, "add", "-A", "--", *paths)
     return git(root, "commit", "-q", "-m", message, "--", *paths) is not None
@@ -284,7 +249,10 @@ def check_name(slug, kind, allowed=()):
             raise BindleError("Name must be lowercase letters, digits, hyphens or underscores.")
         return
     parts = slug.split("/")
-    if "\\" in slug or not all(PATH_PART_RE.match(p) and p not in (".", "..") for p in parts):
+    # Windows drops a trailing dot from a name and treats CON, NUL and the like as devices: ".git./config" would
+    # pass the checks below as a name of its own and then be written into .git.
+    if ("\\" in slug or not all(PATH_PART_RE.match(p) and not p.endswith(".") for p in parts)
+            or any(WINDOWS_DEVICE_RE.match(p) for p in parts)):
         raise BindleError(f"{slug!r}: a file's name is its path in the target (rules.md, memory/machines/x.md): "
                           "letters, digits, '.', '_' and '-', parts joined by '/', no '.' or '..' parts.")
     if ".git" in (p.lower() for p in parts):
@@ -332,7 +300,7 @@ def place(source, target, items, replace=False):
     """Copy items [(slug, kind, src, description)] into target, add memory index lines and commit there.
     Every destination is checked before anything is written, so a failure leaves the target as it was.
     Something already in the target is replaced only when asked; git history keeps the old version.
-    Returns (paths written, committed)."""
+    Returns (paths written, committed, what to say about pushing)."""
     with locked(target["root"]):
         dests, inbox = {}, target["root"] / "notes" / "inbox.md"
         for slug, kind, src, _ in items:
@@ -379,7 +347,7 @@ def place(source, target, items, replace=False):
             moved.append("notes/inbox.md")
         names = ", ".join(i[0] for i in items)
         committed = commit(target["root"], f"Promote from {source['name']}: {names}", *moved, *(["memory/MEMORY.md"] if index_changed else []))
-        return moved, committed
+        return moved, committed, push(target, committed)
 
 
 def cmd_promote(args):
@@ -399,11 +367,11 @@ def cmd_promote(args):
         raise BindleError("Notes are added to the inbox, never replaced; drop --replace.")
     if args.dry_run:
         return show_change(target, args.name, args.kind, src, args.description)
-    moved, committed = place(source, target, [(args.name, args.kind, src, args.description)], replace=args.replace)
+    moved, committed, pushed = place(source, target, [(args.name, args.kind, src, args.description)], replace=args.replace)
     where = f"in {target['name']}" if within else f"from {source['name']} into {target['name']}"
     print(f"{'Replaced' if args.replace else 'Promoted'} {args.kind} {args.name} {where}: {', '.join(moved)} "
           f"({'secret check' if within else 'leak check and secret check'} passed)." + ("" if committed else f" Not committed in {target['name']}; commit by hand."))
-    print(push_hint(target))
+    print(pushed)
     return 0
 
 
@@ -433,18 +401,29 @@ def remove_from(source, target, args):
             write_text(index, "".join(kept))
             paths.append("memory/MEMORY.md")
         committed = commit(target["root"], f"Remove {kind} {slug} (from a {source['name']} session)", *paths)
+        pushed = push(target, committed)
     print(f"Removed {kind} {slug} from {target['name']}: {', '.join(paths)}."
           + ("" if committed else f" Not committed in {target['name']}; commit by hand."))
-    print(push_hint(target))
+    print(pushed)
     return 0
 
 
-def push_hint(target):
-    """Sync pushes an explicit-writes bindle's commits (craft, say) when sync is on; otherwise only from a session
-    where it's writable."""
-    when = ("the next session start pushes it, since it takes explicit writes and has sync on"
-            if target["writes"] == "explicit" and target["sync"] else "sync pushes it only from a session where it's writable")
-    return f"Push {target['name']} when ready so other machines get it: git -C {quote(str(target['root']))} push ({when})."
+def push(target, committed):
+    """A promotion is a deliberate, reviewed change, so it's pushed at once when the target has sync on (decided
+    2026-12-27): waiting for a later session left other machines without it. Sync's own push does it (fetch first,
+    secret check), and it sends every unpushed commit in the target. Called while the target is locked, so
+    promotions at once don't rebase and push over each other. Returns the line to print."""
+    by_hand = f"git -C {quote(str(target['root']))} push"
+    if not committed:
+        return f"Not pushed. Once it's committed, push {target['name']} so other machines get it: {by_hand}."
+    if not target["sync"]:
+        return f"Push {target['name']} when ready so other machines get it: {by_hand} (sync is off for it, so nothing pushes it for you)."
+    log = hooks().Log(target["root"])
+    log.path = None  # said here, not in the sync log, where it would hide the last session's problems from the next start
+    hooks().push_leftovers(target["root"], log)
+    if log.lines == ["pushed"]:
+        return f"Pushed {target['name']}; other machines get it at their next session start."
+    return f"{target['name']} not pushed ({'; '.join(log.lines) or 'nothing to push'}). To push it by hand: {by_hand}."
 
 
 def show_change(target, slug, kind, src, description=""):
@@ -655,14 +634,16 @@ def cmd_collect(args):
     if args.dry_run:
         print("Dry run: nothing moved. Run it again without --dry-run to collect.")
         return 0
-    moved, target_ok = place(source, target, ready)
     names = ", ".join(it["slug"] for it in todo)
+    # The source is held from before the target is written: found busy afterwards, the items would be delivered
+    # and still in the outbox, and the next collect would deliver a note twice.
     with locked(source["root"]):
+        moved, target_ok, pushed = place(source, target, ready)
         for it in todo:
             shutil.rmtree(it["dir"])
         source_ok = commit(source["root"], f"Outbox: delivered to {target['name']}: {names}", "outbox")
     print(f"Collected into {target['name']}: " + ", ".join(moved) + f"; removed from {source['name']}'s outbox.")
-    print(push_hint(target))
+    print(pushed)
     if not (target_ok and source_ok):
         failed = [n for n, ok in ((target["name"], target_ok), (source["name"], source_ok)) if not ok]
         print(f"Not committed in {', '.join(failed)} (no git identity, or a commit hook failed). Commit by hand.")

@@ -22,7 +22,7 @@ git clone https://github.com/ghaldring9294/bindle.git
 ```
 Adding the marketplace only makes the plugin available; the install turns it on, and user scope turns it on in every folder (your bindles still load only where you attach them). This gives you the `/bindle` command, the `/bindle:promote` and `/bindle:onboard` skills, MCP tools that Claude calls directly (attach, detach, doctor, sync and so on — no shell commands needed), and the session-check hook that warns when a session starts inside a domain folder without its bindle, and when bindle or a bindle needs updating.
 
-The session check warns inside folders you've attached a bindle to as writable; everywhere else it stays silent. In any folder, it also says when bindle has a new release (it checks for new tags in the background, at most once a day; set `BINDLE_UPDATE_CHECK=off` to stop that) or when a bindle needs `bindle upgrade`.
+The session check warns inside folders you've attached a bindle to as writable; everywhere else it stays silent. In any folder, it also says when bindle has a new release (it checks for new tags in the background, at most once a day; set `BINDLE_UPDATE_CHECK=off` to stop that. Installed as a plugin, bindle has no git folder of its own, so it asks its remote for the list of releases and keeps it in `~/bindles/release-tags`) or when a bindle needs `bindle upgrade`.
 
 ## Everyday use
 
@@ -54,7 +54,7 @@ Bindles not attached to the folder contribute nothing. Individual memory files l
 
 **Memory.** Claude saves new memories into the writable bindle's `memory/` and organizes them as it judges best. The suggested default: a memory about only one project goes in `projects/<project>/` with that folder's own `index.md`, and `MEMORY.md` keeps one pointer line per project, so the index loaded at every start stays short. To keep memories lean, ask Claude to "audit my memories" (`/bindle:memory-audit`): a script measures them (size, links, index entries, what loads every session), Claude proposes keep, trim, merge or prune for each one in a worksheet in the bindle's `notes/`, and nothing changes until you approve. A bindle that's read-only there changes only through promotion.
 
-**Sync.** With `"sync": true` in `bindle.json`, each session start pulls the latest from the bindle's remote, and each session end commits changes under `memory/`, `projects/`, `outbox/` and `notes/` (except `notes/scratch/`) and pushes them. A bindle that's read-only in the folder is only pulled, never pushed, except one that takes explicit writes (typically a global bindle): sync pushes commits already made in it (a promotion) but never commits there, and says in the terminal when it has uncommitted edits, so you commit them on purpose. Without a remote, it commits locally. Everything else (skills, rules) you commit yourself; the session start reminds you when something's waiting. `bindle sync` does the same on demand.
+**Sync.** With `"sync": true` in `bindle.json`, each session start pulls the latest from the bindle's remote, and each session end commits changes under `memory/`, `projects/`, `outbox/` and `notes/` (except `notes/scratch/`) and pushes them. A bindle that's read-only in the folder is only pulled, never pushed, except one that takes explicit writes (typically a global bindle): sync pushes commits already made in it (a promotion) but never commits there, and says in the terminal when it has uncommitted edits, so you commit them on purpose. A promotion pushes the bindle it lands in straight away, from whichever folder it's made, and says so; if the push fails, the commit stays local and it says how to push it. Without a remote, it commits locally. Everything else (skills, rules) you commit yourself; the session start reminds you when something's waiting. `bindle sync` does the same on demand.
 
 **Notes.** Each bindle has a `notes/` folder for anything you want to keep, such as plans and research. Notes aren't loaded automatically; the session is told where they are. `notes/scratch/` is ignored by git, for things that should never leave the machine.
 
@@ -137,9 +137,9 @@ On another machine: install the plugin (`/plugin marketplace add <bindle-repo-ur
 | `bindle list [<folder>]` | List your bindles: those in `~/bindles`, those in its registry and those on in the folder, with whether each is writable, read-only or not attached there |
 | `bindle doctor [<folder>]` | Show what's on, what's writable, unsaved work, warnings and problems, with the command that fixes each problem |
 | `bindle sync [<folder> \| --all]` | Commit and push the writable bindle's memories and notes, then pull the bindles that are on. `--all`: every bindle `bindle list` finds |
-| `bindle update [--push]` | Pull bindle itself, refresh its install and its plugin, then pull every bindle and upgrade each one that's current, and bring each global bindle's plugin and the machine line up to date; `--push` also pushes each upgraded bindle |
+| `bindle update [--push]` | Pull bindle itself, refresh its install and its plugin, then pull every bindle and upgrade each one that's current, and bring each global bindle's plugin and the machine line up to date; `--push` also pushes each upgraded bindle, the way sync pushes (fetch first, the secret check) |
 | `bindle upgrade [<bindle> \| --all] [--dry-run]` | Bring a bindle's managed files up to this version of bindle |
-| `bindle promote <source> <draft> --into <target> --name <slug> [--kind …] [--description …] [--allow <term>] [--replace] [--remove] [--dry-run]` | Copy an approved, general draft into another bindle on this machine, after the private-terms and secrets checks. `--kind file` places any other file by its path (`--name rules.md`, `--name .gitignore`; `.claude/`, `.claude-plugin/` and `.mcp.json` need `--allow <path>`); `--replace` updates what's there (with `--description`, a memory's index line too); `--remove` (no draft) takes the item out; `--dry-run` shows the diff. Source and target can be the same bindle, to change one that's read-only here (secret check only) |
+| `bindle promote <source> <draft> --into <target> --name <slug> [--kind …] [--description …] [--allow <term>] [--replace] [--remove] [--dry-run]` | Copy an approved, general draft into another bindle on this machine, after the private-terms and secrets checks, commit it there and, when the target has sync on, push it. `--kind file` places any other file by its path (`--name rules.md`, `--name .gitignore`; `.claude/`, `.claude-plugin/` and `.mcp.json` need `--allow <path>`); `--replace` updates what's there (with `--description`, a memory's index line too); `--remove` (no draft) takes the item out; `--dry-run` shows the diff. Source and target can be the same bindle, to change one that's read-only here (secret check only) |
 | `bindle outbox add <bindle> <draft> --name <slug> [--kind …] [--description …] [--allow <term>]` | Store an approved draft for promotion, after the leak and secret checks |
 | `bindle outbox list <bindle> \| --all` | Show a bindle's outbox, or every outbox that has items |
 | `bindle outbox clean <bindle> [--items …] [--dry-run]` | Remove items already collected (they're in the target and in git history) |
@@ -150,7 +150,7 @@ On another machine: install the plugin (`/plugin marketplace add <bindle-repo-ur
 
 ## Configuration
 
-bindle uses Claude Code's own mechanisms rather than replacing them: plugins for skills and hooks, the `autoMemoryDirectory` setting for memory, and permission rules for the read-only lock. The `bindle` command writes a folder's `.claude/settings.local.json` and reads it back; the only thing it keeps is `~/bindles/registry.json`, a plain list of where your bindles live, so you can name them from any folder.
+bindle uses Claude Code's own mechanisms rather than replacing them: plugins for skills and hooks, the `autoMemoryDirectory` setting for memory, and permission rules for the read-only lock. The `bindle` command writes a folder's `.claude/settings.local.json` and reads it back; the only things it keeps are `~/bindles/registry.json`, a plain list of where your bindles live, so you can name them from any folder, and `~/bindles/bindle.path`, one line saying where bindle itself is installed.
 
 **A bindle's layout:**
 
@@ -158,7 +158,7 @@ bindle uses Claude Code's own mechanisms rather than replacing them: plugins for
 bindle.json            name, layout version, sync, audience, writes
 .claude-plugin/        the plugin manifest (its name is the prefix: acme:<skill>)
 skills/ commands/ agents/
-hooks/                 managed by bindle; don't edit (doctor flags changes)
+hooks/                 managed by bindle; don't edit (doctor flags changes). They start bindle's own hook code
 memory/                MEMORY.md plus one file per memory
 projects/<project>/    memories and notes about one project
 notes/                 your notes; notes/scratch/ is never committed
@@ -179,6 +179,8 @@ AGENTS.md              orientation for AI agents working in the bindle
 | `bindle_version` | set by `new` and `upgrade` | The bindle version that last wrote its managed files. An older copy of bindle refuses to upgrade it and asks you to pull bindle instead. |
 
 **`~/bindles/registry.json`:** where bindles outside `~/bindles` live, by name (`{"bindles": {"acme": "/Users/you/acme/.bindle"}}`). `new` and `attach` keep it current; you can edit it. It also records, under `domains`, each folder a bindle was attached to as writable, which is where the session check looks; `detach` removes the entry. Names must be unique on a machine, because Claude Code's marketplace names are machine-wide; `new` and `attach` warn about a duplicate.
+
+**`~/bindles/bindle.path`:** one line naming the folder bindle is installed in on this machine. Each bindle's `hooks/run` reads it to find bindle's hook code, so the code is in one place and a bindle rarely needs upgrading. bindle writes it for you: the session check keeps it current, and any bindle command rewrites it when it's missing or names a folder that's gone. If a session start says a bindle's hooks didn't run because bindle wasn't found, install or update bindle's plugin and start a new session.
 
 **`private-terms.txt`:** one name per line (organization, products, repos, ticket prefixes, people). Matching ignores case and whole words only; a term ending in punctuation, like the ticket prefix `ACME-`, also matches what follows it. Anything promoted out of the bindle is checked against these. `bindle terms <bindle>` suggests candidates from the domain folder: its name, its repos' names and remotes, and ticket prefixes in their commits. You choose which to add; it never writes the file. `doctor` warns when the writable bindle has none.
 
@@ -252,9 +254,9 @@ bindle update --push     # pull and upgrade every bindle; --push pushes each one
 bindle update            # pull bindle, then pull and upgrade every bindle
 bindle update --push     # the same, then push each bindle it upgraded
 ```
-`update` fast-forwards bindle's own clone (it stops if you've changed files there). If bindle's history on GitHub was rewritten, it resets the clone to match, but only when every commit in the clone was already on the remote, so nothing of yours is lost; otherwise it stops and says so ([fix](../README.md#install)). Then, for every bindle in `~/bindles` and its registry, it pulls (fast-forward only) and upgrades it. So on each machine `bindle update --push` is the whole routine: no pulling each bindle by hand first. A bindle it can't bring up to date (offline, diverged from its remote, or an uncommitted change the pull would overwrite) is left exactly as it was and not upgraded, and update says why: upgrading a copy that's behind would make a commit that competes with the same upgrade pushed from another machine. Commit or stash, then run it again. Uncommitted changes the pull doesn't touch are kept. It lists a push command for each bindle it upgraded that has a remote; `--push` runs them. Finally it takes care of the parts that live in Claude Code rather than git: it updates bindle's plugin, installs each global bindle's plugin at user scope if a newer `bindle global` would have, and refreshes the machine line (and says so if the machine has no name yet: `bindle machine <name>`). Restart Claude Code afterwards.
+`update` fast-forwards bindle's own clone to the newest release, the newest `vX.Y.Z` tag on its branch (it stops if you've changed files there). Changes merged since that release stay out until they're released, the same as for a plugin install; a clone you moved past the release yourself is left where it is. If bindle's history on GitHub was rewritten, it resets the clone to match, but only when every commit in the clone was already on the remote, so nothing of yours is lost; otherwise it stops and says so ([fix](../README.md#install)). Then, for every bindle in `~/bindles` and its registry, it pulls (fast-forward only) and upgrades it. So on each machine `bindle update --push` is the whole routine: no pulling each bindle by hand first. A bindle it can't bring up to date (offline, diverged from its remote, or an uncommitted change the pull would overwrite) is left exactly as it was and not upgraded, and update says why: upgrading a copy that's behind would make a commit that competes with the same upgrade pushed from another machine. Commit or stash, then run it again. Uncommitted changes the pull doesn't touch are kept. It lists a push command for each bindle it upgraded that has a remote; `--push` runs them. Finally it takes care of the parts that live in Claude Code rather than git: it updates bindle's plugin, installs each global bindle's plugin at user scope if a newer `bindle global` would have, and refreshes the machine line (and says so if the machine has no name yet: `bindle machine <name>`). Restart Claude Code afterwards.
 
-The session check tells you when an update is available. `doctor` prints a ready-to-run `bindle upgrade` for each bindle that's behind. A bindle that's read-only in the folder is locked to Claude, so run that upgrade yourself (in Claude Code, prefix it with `!`). [CHANGELOG.md](../CHANGELOG.md) lists what changed in each version, and says when an upgrade is needed.
+The session check tells you when an update is available. `doctor` prints a ready-to-run `bindle upgrade` for each bindle that's behind. A bindle that's read-only in the folder is locked to Claude, so run that upgrade yourself (in Claude Code, prefix it with `!`). [CHANGELOG.md](../CHANGELOG.md) lists what changed in each version, and says when an upgrade is needed. Most releases need none: the code a bindle's hooks run lives in bindle, so updating bindle's plugin is enough, and `bindle upgrade` matters only when the few files bindle keeps inside each bindle change.
 
 ## Renaming a bindle
 
@@ -336,7 +338,7 @@ bindle attach ~/bindles/craft ~/clients/globex
 
 > "Promote this lesson to craft."
 
-Claude (the `/bindle:promote` skill) drafts a general rewrite, asks where it should go, and once you approve, puts it there in one step, after a check against the source bindle's private terms:
+Claude (the `/bindle:promote` skill) drafts a general rewrite, asks where it should go, and once you approve, puts it there in one step, after a check against the source bindle's private terms, and pushes that bindle when it has sync on, so your other machines get it at their next session start:
 ```
 bindle promote acme draft.md --into craft --name small-prs --description "keep PRs small"
 ```

@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .core import (BASE, from_newer_bindle, hooks, LAYOUT, MANAGED, OBSOLETE, TEMPLATE, VERSION, BindleError, declared_bindles, find_bindle, git, known_bindles, load_bindle,
+from .core import (BASE, FILES_VERSION, version_tuple, from_newer_bindle, hooks, LAYOUT, MANAGED, OBSOLETE, TEMPLATE, VERSION, BindleError, declared_bindles, find_bindle, git, known_bindles, load_bindle, locked,
                    claude, read_json, real, settings_path, user_settings_path, write_json, write_text)
 
 # A bindle's .gitignore and .gitattributes are its own, so upgrade only appends template lines they lack.
@@ -101,59 +101,73 @@ def cmd_upgrade(args):
         if args.dry_run:
             continue
 
-        touched = []
-        for n in steps:
-            MIGRATIONS[n](b["root"])
-        for action, rel in plan:
-            out = b["root"] / rel
-            if action == "lines":
-                write_text(out, "\n# Added by bindle upgrade\n" + "\n".join(missing_lines(b["root"], rel)) + "\n", mode="a")
-            elif action == "remove":
-                out.unlink()
-            elif rel in MANAGED:
-                out.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(TEMPLATE / rel, out)
+        with locked(b["root"]):
+            touched = []
+            for n in steps:
+                MIGRATIONS[n](b["root"])
+            for action, rel in plan:
+                out = b["root"] / rel
+                if action == "lines":
+                    write_text(out, "\n# Added by bindle upgrade\n" + "\n".join(missing_lines(b["root"], rel)) + "\n", mode="a")
+                elif action == "remove":
+                    out.unlink()
+                elif rel in MANAGED:
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(TEMPLATE / rel, out)
+                else:
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    write_text(out, (TEMPLATE / rel).read_text(encoding="utf-8").replace("{{name}}", b["name"]))
+                    shutil.copymode(TEMPLATE / rel, out)
+                touched.append(rel)
+            meta = read_json(b["root"] / "bindle.json")
+            meta["bindle_version"] = FILES_VERSION  # so an older copy of bindle elsewhere won't undo this upgrade
+            if steps:
+                meta["layout"] = LAYOUT
+            write_json(b["root"] / "bindle.json", meta)
+            touched.append("bindle.json")
+            # Commit only what upgrade touched, so a person's own uncommitted work stays theirs.
+            git(b["root"], "add", "-A", "--", *touched)
+            if git(b["root"], "commit", "-q", "-m", f"Upgrade bindle files to bindle {VERSION}", "--", *touched) is not None:
+                when = ("the next session start pushes it, since it takes explicit writes and has sync on"
+                        if b["writes"] == "explicit" and b["sync"] else "sync pushes it from the next session where this bindle is writable")
+                print(f"  committed; push it so other machines get it: git -C {b['root']} push ({when})")
             else:
-                out.parent.mkdir(parents=True, exist_ok=True)
-                write_text(out, (TEMPLATE / rel).read_text(encoding="utf-8").replace("{{name}}", b["name"]))
-                shutil.copymode(TEMPLATE / rel, out)
-            touched.append(rel)
-        meta = read_json(b["root"] / "bindle.json")
-        meta["bindle_version"] = VERSION  # so an older copy of bindle elsewhere won't undo this upgrade
-        if steps:
-            meta["layout"] = LAYOUT
-        write_json(b["root"] / "bindle.json", meta)
-        touched.append("bindle.json")
-        # Commit only what upgrade touched, so a person's own uncommitted work stays theirs.
-        git(b["root"], "add", "-A", "--", *touched)
-        if git(b["root"], "commit", "-q", "-m", f"Upgrade bindle files to bindle {VERSION}", "--", *touched) is not None:
-            when = ("the next session start pushes it, since it takes explicit writes and has sync on"
-                    if b["writes"] == "explicit" and b["sync"] else "sync pushes it from the next session where this bindle is writable")
-            print(f"  committed; push it so other machines get it: git -C {b['root']} push ({when})")
-        else:
-            print("  changed, not committed (no git identity here?)")
+                print("  changed, not committed (no git identity here?)")
     return 1 if skipped else 0
 
 
+def newest_release(repo):
+    """What `update` moves bindle's clone to: the newest vX.Y.Z tag on the remote's branch, not the branch's tip,
+    which can hold merged changes that aren't released yet. A remote with no release tags gives its branch."""
+    tags = [(version_tuple(t), t) for t in (git(repo, "tag", "--list", "v*", "--merged", "@{upstream}") or "").split()]
+    return max(((v, t) for v, t in tags if v), default=(None, "@{upstream}"))[1]
+
+
 def pull_bindle(repo):
-    """Fast-forward bindle's own clone. Refuses rather than merge: a clone with local changes is someone's work.
-    Follows a remote that rewrote its history only when every local commit was already on the remote."""
+    """Fast-forward bindle's own clone to the newest release. Refuses rather than merge: a clone with local changes
+    is someone's work. Follows a remote that rewrote its history only when every local commit was already on it."""
     if git(repo, "rev-parse", "--git-dir") is None:
         raise BindleError(f"{repo} isn't a git clone; update bindle the way you installed it.")
     if git(repo, "status", "--porcelain", "--untracked-files=no"):
         raise BindleError(f"{repo} has uncommitted changes; commit or discard them, then run bindle update again.")
     before = git(repo, "rev-parse", "HEAD")
     seen = git(repo, "rev-parse", "@{upstream}")  # the remote's branch as of the last fetch
+    if not seen:
+        raise BindleError(f"{repo} isn't on a branch that follows a remote (a checked-out tag or commit, or a branch "
+                          f"of your own), so there's nothing to update it from; check out its main branch, then run "
+                          f"bindle update again.")
     # --force: tags rewritten upstream replace the old ones
     if (subprocess.run(["git", "-C", str(repo), "fetch", "-q", "--force", "--tags"]).returncode != 0
             or not git(repo, "rev-parse", "@{upstream}")):
         raise BindleError(f"Couldn't fetch {repo} (see above); nothing was changed.")
+    to = newest_release(repo)
     if git(repo, "merge-base", "--is-ancestor", "HEAD", "@{upstream}") is not None:
-        if git(repo, "merge", "-q", "--ff-only", "@{upstream}") is None:
+        # Already past the newest release (someone moved to unreleased changes on purpose): leave it there.
+        if git(repo, "merge-base", "--is-ancestor", "HEAD", to) is not None and git(repo, "merge", "-q", "--ff-only", to) is None:
             raise BindleError(f"Couldn't fast-forward {repo} (an untracked file in the way?); nothing was changed.")
     elif seen and git(repo, "merge-base", "--is-ancestor", "HEAD", seen) is not None:
         # The remote rewrote its history, and everything here was already on it: following loses nothing.
-        git(repo, "reset", "-q", "--hard", "@{upstream}")
+        git(repo, "reset", "-q", "--hard", to)
         print(f"bindle: the remote's history was rewritten; {repo} now matches it", flush=True)
     else:
         raise BindleError(f"Couldn't fast-forward {repo}: it has commits the remote doesn't; nothing was changed.")
@@ -171,9 +185,10 @@ def pull_bindles(found):
             continue
         log = h.Log(b["root"])
         log.path = None  # the sync log reports the bindle's own hook runs
-        h.sync_pull(b["root"], log)
+        h.synced(b["root"], log, h.sync_pull, wait=h.LOCK_WAIT)
         if "pulled" in log.lines:
-            ready.append(b)
+            # Read again: the pull may have brought an upgrade from a newer bindle, which this copy must not undo.
+            ready.append(load_bindle(b["root"]))
             continue
         why = (log.lines or ["not pulled"])[-1]
         why = why[len("problem: "):] if why.startswith("problem: ") else why
@@ -221,11 +236,18 @@ def cmd_update(args):
             continue
         if not args.push:
             print(f"Push {b['name']} so other machines get the upgrade: git -C {b['root']} push")
-        elif subprocess.run(["git", "-C", str(b["root"]), "push", "-q"]).returncode == 0:
-            print(f"{b['name']}: pushed")
         else:
-            print(f"{b['name']}: push failed (see above); push it by hand: git -C {b['root']} push")
-            code = 1
+            # Sync's own push (fetch first, the rewritten-history check, the secret check): the upgrade commit goes
+            # out with every other unpushed commit in the bindle, and a bare `git push` would send those unchecked.
+            log = h.Log(b["root"])
+            log.path = None  # said here, not in the sync log
+            h.synced(b["root"], log, h.push_leftovers, wait=h.LOCK_WAIT)
+            if log.lines == ["pushed"]:
+                print(f"{b['name']}: pushed")
+            else:
+                print(f"{b['name']}: not pushed ({'; '.join(log.lines) or 'nothing to push'}); "
+                      f"to push it by hand: git -C {b['root']} push")
+                code = 1
     return code if refresh_claude_setup() else 1
 
 

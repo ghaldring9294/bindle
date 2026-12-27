@@ -3,7 +3,7 @@ import argparse
 import sys
 
 from .commands import cmd_attach, cmd_detach, cmd_doctor, cmd_install, cmd_list, cmd_new, cmd_session_check, cmd_sync
-from .core import VERSION, BindleError
+from .core import VERSION, BindleError, write_bindle_path
 from .global_rules import cmd_global
 from .machine import cmd_machine
 from .promote import KINDS, PROMOTE_KINDS, cmd_collect, cmd_leaks, cmd_outbox_add, cmd_outbox_clean, cmd_outbox_list, cmd_outbox_remove, cmd_promote, cmd_terms
@@ -161,6 +161,8 @@ def main(argv=None):
         return 0
     args = parser.parse_args(argv)
     try:
+        # The installed copy runs the session check and install, so they say where bindle is; other commands only fill a gap.
+        write_bindle_path(always=args.cmd == "install" or (args.cmd == "session-check" and args.hook))
         return args.fn(args) or 0
     except BindleError as e:
         print(f"bindle: {e}", file=sys.stderr)

@@ -296,8 +296,7 @@ def session_lines(root):
         log = h.Log(b["root"])
         log.path = None  # keep the bindle's sync log for its own hooks' runs, whose problems it reports
         before = h.git_out(b["root"], "rev-parse", "HEAD")
-        h.push_explicit(b["root"], log)
-        h.sync_pull(b["root"], log)
+        h.synced(b["root"], log, h.push_explicit, h.sync_pull)
         after = h.git_out(b["root"], "rev-parse", "HEAD")
         out += [f"bindle: {name} sync problem: {l[len('problem: '):]}" for l in log.lines if l.startswith("problem: ")]
         if before and after and before != after:

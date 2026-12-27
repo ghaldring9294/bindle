@@ -36,7 +36,7 @@ If the target is on this machine (it's in the `list` output, even marked "not at
 
 Call the `promote` tool with the source, draft path, target, kind, name, and description.
 
-It checks the draft against the source's private terms and for secrets, refuses to overwrite anything, places it (a note is appended to the target's `notes/inbox.md`), adds a memory index line for a memory, and commits the target. If it refuses a path that acts in every session (`.claude/`, `.claude-plugin/`, `.mcp.json`), say what that file does there and ask; on their yes, call it again with the path in allow. If it refuses on a private term, that's a prompt to check, not a wall: show them the term in context and ask whether to reword or keep it. If they say it's fine (a public name, a target that's theirs alone), call the tool again with the term in allow. A possible secret can't be allowed: take it out of the draft, and suggest a password manager or vault for it.
+It checks the draft against the source's private terms and for secrets, refuses to overwrite anything, places it (a note is appended to the target's `notes/inbox.md`), adds a memory index line for a memory, commits the target and, when the target has sync on, pushes it (so when you ask for approval, say that approving also sends it to the target's remote). If it refuses a path that acts in every session (`.claude/`, `.claude-plugin/`, `.mcp.json`), say what that file does there and ask; on their yes, call it again with the path in allow. If it refuses on a private term, that's a prompt to check, not a wall: show them the term in context and ask whether to reword or keep it. If they say it's fine (a public name, a target that's theirs alone), call the tool again with the term in allow. A possible secret can't be allowed: take it out of the draft, and suggest a password manager or vault for it.
 
 If the target lives on another machine, the draft waits in the source's outbox instead:
 
@@ -47,7 +47,7 @@ Tell them to collect it there (or in a session there) with the `collect` tool (o
 ## 5. Finish
 
 - Say where it landed, and how to use it there (a skill is `/<target>:<skill>` from the next session where the target is on).
-- If the target has a remote, offer to push it (`git -C <target path> push`). For a bindle that takes explicit writes (like craft) with sync on, the next session start pushes it anyway; otherwise sync pushes a bindle only from a session where it's writable, so this push is what gets it to other machines. Ask first.
+- Say whether it was pushed, from the tool's result. "Pushed" means it's on the target's remote and other machines get it at their next session start. If it wasn't (sync is off for the target, offline, a problem the result names), say so and offer the push it gives (`git -C <target path> push`). Ask first.
 - If they're moving it rather than copying, offer to remove the original from the source (it's writable here).
 - A rule goes in as kind `file` with name `rules.md` and replace=true: draft the whole new file from the target's current `rules.md`. General instructions belong in a craft bindle's `rules.md`, which loads wherever craft is on, or in every session and subagent once craft is global (`bindle global craft`). `~/.claude/CLAUDE.md` isn't in a bindle; edit it only when they ask.
 - Sending it to a second bindle is a second promotion. To drop a waiting outbox item: call the `outbox_remove` tool.

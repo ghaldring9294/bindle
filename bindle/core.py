@@ -2,10 +2,10 @@
 
 A bindle is one domain's layer in its own git repo, shaped as a Claude Code plugin. A folder turns
 bindles on in its .claude/settings.local.json: every attached bindle is on there, and at most one is
-writable (new memories land in its memory/ folder). bindle keeps only an index of where bindles live (~/bindles/registry.json); it reads and writes
-those settings. Standard library only; Python 3.9+.
+writable (new memories land in its memory/ folder). bindle keeps only an index of where bindles live (~/bindles/registry.json)
+and where bindle itself lives (~/bindles/bindle.path, which each bindle's hooks/run reads); it reads and writes those settings. Standard library only; Python 3.9+.
 """
-import importlib.util
+import contextlib
 import json
 import os
 import re
@@ -19,12 +19,14 @@ WINDOWS = os.name == "nt"
 BASE = Path(os.path.realpath(__file__)).parent.parent
 TEMPLATE = BASE / "templates" / "bindle"
 LAYOUT = 1
-VERSION = "0.42.2"
+# The plugin manifest is the one place the version is kept: `/plugin update` reads it there.
+VERSION = json.loads((BASE / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # Files bindle owns inside every bindle; doctor flags copies that drifted from the template.
-MANAGED = ["hooks/bindle_hook.py", "hooks/run", "hooks/hooks.json"]
+MANAGED = ["hooks/run", "hooks/hooks.json"]
 # Managed files from earlier versions; `bindle upgrade` removes them.
-OBSOLETE = ["hooks/print-memory.sh", "hooks/lib.sh", "hooks/session-start.sh", "hooks/session-end.sh", "hooks/rules.sh"]
+OBSOLETE = ["hooks/print-memory.sh", "hooks/lib.sh", "hooks/session-start.sh", "hooks/session-end.sh", "hooks/rules.sh",
+            "hooks/bindle_hook.py"]
 # SessionStart hook output is capped at 10,000 characters; leave room for the header line.
 RULES_LIMIT = 9000
 HOOK_OUTPUT_LIMIT = 10000
@@ -37,12 +39,22 @@ class BindleError(Exception):
 
 
 def hooks():
-    """The template's bindle_hook.py, imported, so the CLI and every bindle's hooks share one implementation."""
-    if not hasattr(hooks, "module"):
-        spec = importlib.util.spec_from_file_location("bindle_hook", TEMPLATE / "hooks" / "bindle_hook.py")
-        hooks.module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(hooks.module)
-    return hooks.module
+    """bindle/hook.py, so the CLI and every bindle's hooks share one implementation."""
+    from . import hook
+    return hook
+
+
+@contextlib.contextmanager
+def locked(root):
+    """Hold a bindle's lock for a command that changes it (promotion, upgrade); see hook.locked. A command waits,
+    then refuses, where a hook skips."""
+    h = hooks()
+    try:
+        with h.locked(root, h.LOCK_WAIT):
+            yield
+    except h.Busy as e:
+        raise BindleError(f"Another session or bindle command is changing {root} (waited {h.LOCK_WAIT}s); nothing written. "
+                          f"Try again, or delete {e} if nothing else is running.")
 
 
 def read_json(path):
@@ -95,11 +107,29 @@ def version_tuple(text):
     return tuple(int(n) for n in m.groups()) if m else None
 
 
+def files_version():
+    """The version this copy stamps on a bindle's files. A copy holding unreleased changes (entries under Unreleased
+    in the changelog) stamps one patch past its release: stamped with the release's own number, the release itself,
+    on another machine, would take the bindle for an older one and put its old files back."""
+    try:
+        text = (BASE / "CHANGELOG.md").read_text(encoding="utf-8")
+    except OSError:
+        return VERSION
+    m = re.search(r"^## Unreleased[ \t]*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+    if not (m and m.group(1).strip()):
+        return VERSION
+    major, minor, patch = version_tuple(VERSION)
+    return f"{major}.{minor}.{patch + 1}"
+
+
+FILES_VERSION = files_version()
+
+
 def from_newer_bindle(b):
     """True when a newer bindle (on another machine) last wrote this bindle's files: upgrading from this copy
     would put old hooks back, and sync would spread them."""
     files_from = version_tuple(b["files_from"])
-    return bool(files_from) and files_from > version_tuple(VERSION)
+    return bool(files_from) and files_from > version_tuple(FILES_VERSION)
 
 
 def bindles_home():
@@ -109,6 +139,25 @@ def bindles_home():
 
 def registry_path():
     return bindles_home() / "registry.json"
+
+
+def bindle_path_file():
+    return bindles_home() / "bindle.path"
+
+
+def write_bindle_path(always=False):
+    """Record where this copy of bindle lives, in bindle.path: every bindle's hooks/run reads it to find the hook
+    code. The installed copy always writes it (the session check, at every session start, and install). Any other command writes it only
+    when it's missing or names a folder that's gone, so a development clone doesn't repoint every bindle at itself."""
+    path, text = bindle_path_file(), BASE.as_posix() + "\n"
+    try:
+        current = path.read_text(encoding="utf-8") if path.is_file() else ""
+        if current == text or (not always and current.strip() and Path(current.strip()).is_dir()):
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_text(path, text)
+    except OSError:  # the session check calls this, and a hook must never stop a session
+        pass
 
 
 def registry():
@@ -458,7 +507,7 @@ def extra_code(b):
     hooks_dir = root / "hooks"
     if hooks_dir.is_dir():
         found += [f"hooks/{p.relative_to(hooks_dir).as_posix()}" for p in sorted(hooks_dir.rglob("*"))
-                  if p.is_file() and "__pycache__" not in p.parts and f"hooks/{p.relative_to(hooks_dir).as_posix()}" not in MANAGED]
+                  if p.is_file() and "__pycache__" not in p.parts and f"hooks/{p.relative_to(hooks_dir).as_posix()}" not in MANAGED + OBSOLETE]
     manifest = read_json(root / ".claude-plugin" / "plugin.json")
     found += [f"plugin.json declares {key}" for key in ("hooks", "mcpServers", "lspServers") if key in manifest]
     found += [name for name in (".mcp.json", ".lsp.json") if (root / name).exists()]
