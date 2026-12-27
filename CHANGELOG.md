@@ -1,8 +1,8 @@
 # Changelog
 
-One entry per release. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
+One entry per release; changes merged since the last one are under Unreleased. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
-## 0.43.0 (2026-12-27)
+## Unreleased
 
 No upgrade needed. Run `bindle update`, then restart Claude Code.
 

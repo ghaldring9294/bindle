@@ -3,6 +3,7 @@
 `claude` is replaced by tests/fake_claude, so nothing here touches the machine's real plugin state.
 tests/e2e.sh runs the same flow against the real CLI."""
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -1215,15 +1216,27 @@ class DocsTest(unittest.TestCase):
                         self.fail(f"{rel}: `{line}` doesn't parse: {error}")
 
     # People read the changelog to decide whether to run `bindle upgrade`; a release without its entry hides that.
-    def test_the_newest_changelog_entry_is_this_version(self):
+    # Changes merged since the last release wait under Unreleased, above it: a change doesn't pick a version
+    # number, so two written at once can't both claim the next one.
+    def test_the_newest_numbered_changelog_entry_is_this_version(self):
         changelog = (bindle.BASE / "CHANGELOG.md").read_text(encoding="utf-8")
-        newest = next(line for line in changelog.splitlines() if line.startswith("## "))
+        entries = [line for line in changelog.splitlines() if line.startswith("## ")]
+        self.assertNotIn("## Unreleased", entries[1:], "Unreleased goes above every release")
+        newest = next(line for line in entries if line != "## Unreleased")
         self.assertTrue(newest.startswith(f"## {bindle.VERSION} "), f"{newest!r} isn't version {bindle.VERSION}")
 
-    # `/plugin update` labels its install by the manifest's version; a stale one makes an updated plugin look old.
-    def test_the_plugin_manifest_is_this_version(self):
-        manifest = json.loads((bindle.BASE / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["version"], bindle.VERSION)
+    # A release names the Unreleased section; an empty one would publish a version with nothing to read.
+    def test_a_release_names_the_unreleased_section_and_refuses_an_empty_one(self):
+        spec = importlib.util.spec_from_file_location("release", bindle.BASE / "tools" / "release.py")
+        release = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(release)
+        log = "# Changelog\n\n## Unreleased\n\n- A change.\n\n## 1.2.3 (2026-01-01)\n\n- Older.\n"
+        self.assertEqual(release.name_unreleased(log, "1.3.0", "2026-02-02"),
+                         "# Changelog\n\n## 1.3.0 (2026-02-02)\n\n- A change.\n\n## 1.2.3 (2026-01-01)\n\n- Older.\n")
+        self.assertEqual([release.next_version("1.2.3", s) for s in ("patch", "minor", "major")], ["1.2.4", "1.3.0", "2.0.0"])
+        for bad in ("# Changelog\n\n## Unreleased\n\n## 1.2.3 (2026-01-01)\n", "# Changelog\n\n## 1.2.3 (2026-01-01)\n"):
+            with self.assertRaises(SystemExit):
+                release.name_unreleased(bad, "1.3.0", "2026-02-02")
 
     # Typing `bindle` alone is how people discover the commands; an error there is a dead end.
     def test_bare_bindle_prints_every_command(self):

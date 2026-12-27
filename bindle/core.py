@@ -19,7 +19,8 @@ WINDOWS = os.name == "nt"
 BASE = Path(os.path.realpath(__file__)).parent.parent
 TEMPLATE = BASE / "templates" / "bindle"
 LAYOUT = 1
-VERSION = "0.43.0"
+# The plugin manifest is the one place the version is kept: `/plugin update` reads it there.
+VERSION = json.loads((BASE / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # Files bindle owns inside every bindle; doctor flags copies that drifted from the template.
 MANAGED = ["hooks/bindle_hook.py", "hooks/run", "hooks/hooks.json"]

@@ -23,7 +23,8 @@ A CLI that carries one person's Claude Code setup between machines while keeping
 - `hooks/hooks.json`: the plugin's session-check hook (warns when a session starts inside a domain folder without its bindle, when bindle or a bindle needs updating, and when no bindles exist yet).
 - `docs/reference.md`: the full reference (everyday use, CLI commands, configuration, safety, troubleshooting).
 - `MIGRATION.md`: instructions an agent follows to move an existing setup into bindles.
-- `CHANGELOG.md` and `VERSION` (in `bindle/core.py`): bump the version and add an entry for each release; say "run `bindle upgrade`" when managed files or the layout change. Each merged PR is a release: after merging, tag its merge commit on main `vX.Y.Z` and push the tag.
+- `CHANGELOG.md`: a change adds its entry under `## Unreleased` at the top and doesn't pick a version number (two changes written at once would both claim the next one); say "run `bindle upgrade`" when managed files or the layout change.
+- `tools/release.py`: makes a release. `python3 tools/release.py patch|minor|major` names the Unreleased section with the next version and sets it in `.claude-plugin/plugin.json`, the one place the version is kept (`VERSION` in `bindle/core.py` reads it). Commit that, merge it by PR, then tag the merge commit on main `vX.Y.Z` and push the tag. Machines get merged changes at the next release, since the plugin updates when its version changes.
 
 ## Rules
 
@@ -38,6 +39,6 @@ A CLI that carries one person's Claude Code setup between machines while keeping
    - `docs/design.md`, when a decision or its reason changes
    - `templates/bindle/AGENTS.md`, when the bindle layout changes
    - this file's Layout, when a module or script is added, renamed or removed (a test checks it names every one, and only paths that exist)
-   - `CHANGELOG.md` for each release (a test checks its newest entry is `VERSION`)
+   - `CHANGELOG.md`, under `## Unreleased` (a test checks the newest numbered entry is `VERSION`)
 
    Before committing, check that nothing in these contradicts the change (grep for the command or term). Docs are written for a general audience.
