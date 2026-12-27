@@ -8,7 +8,9 @@ from support import (  # noqa: E402
 )
 
 
-class InstallTest(BindleTest):
+class InstallCase(BindleTest):
+    """The fixture for install and update tests. It has no tests of its own, so its subclasses run only theirs."""
+
     def setUp(self):
         super().setUp()
         self.home = self.tmp / "home"
@@ -27,6 +29,15 @@ class InstallTest(BindleTest):
                 os.environ[k] = v
         super().tearDown()
 
+    def link(self, dest, target):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            dest.symlink_to(target)
+        except OSError:
+            self.skipTest("symlinks aren't available")
+
+
+class InstallTest(InstallCase):
     def test_installs_the_cli_on_path(self):
         self.assertEqual(self.run_cli("install")[0], 0)
         if bindle.core.WINDOWS:
@@ -46,13 +57,6 @@ class InstallTest(BindleTest):
         (self.home / ".local/bin/bindle").write_text("mine", encoding="utf-8")
         self.assertEqual(self.run_cli("install")[0], 1)
         self.assertEqual((self.home / ".local/bin/bindle").read_text(encoding="utf-8"), "mine")
-
-    def link(self, dest, target):
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            dest.symlink_to(target)
-        except OSError:
-            self.skipTest("symlinks aren't available")
 
     # The plugin move emptied global/, so the old links dangle; if cleanup misses them, /bindle stays a dead link.
     def test_cleanup_removes_old_links_whose_target_is_gone(self):
@@ -174,7 +178,7 @@ class ReleaseCheckTest(BindleTest):
         self.assertNotIn("v99.0.0", bindle.git(clone, "tag", "--list"))
 
 
-class UpdateTest(InstallTest):
+class UpdateTest(InstallCase):
     """`bindle update` is the one step people remember; it must pull bindle safely and leave every bindle current."""
 
     def clone_pair(self):
@@ -302,7 +306,7 @@ class UpdateTest(InstallTest):
         self.assertEqual(bindle.git(remote, "rev-parse", "HEAD"), bindle.git(b, "rev-parse", "HEAD"))
 
 
-class UpdatePullsFirstTest(InstallTest):
+class UpdatePullsFirstTest(InstallCase):
     """Two machines share a bindle. If each upgrades its own copy, they make competing commits of the same change and
     neither can pull the other's; so update pulls each bindle first and upgrades only one that's current."""
 
@@ -382,7 +386,7 @@ class UpdatePullsFirstTest(InstallTest):
         self.assertEqual((self.pc / "rules.md").read_text(encoding="utf-8"), "Laptop rule.\n")
 
 
-class SessionCheckTest(InstallTest):
+class SessionCheckTest(InstallCase):
     """A session started in a repo inside a domain folder reads only that repo's settings; without a warning, its
     memories silently go to Claude Code's default folder instead of the domain's bindle."""
 
