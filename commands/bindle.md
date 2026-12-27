@@ -23,7 +23,7 @@ When asked what bindle is or how it works, give all four parts (the README opens
 
 ## Tools
 
-Bindle operations are MCP tools. Call them directly — no shell command needed. `folder` defaults to the current working directory. Any folder works, in a git repo or not; but if it's inside a repo, on macOS and Linux use the repo root, because that's where Claude Code reads settings (`attach` refuses a subfolder and names the root).
+Bindle operations are MCP tools. Call them directly — no shell command needed. `folder` defaults to the folder this session was started in (the server runs there and doesn't follow a `cd`): pass it whenever the request names or implies another folder. Any folder works, in a git repo or not; but if it's inside a repo, on macOS and Linux use the repo root, because that's where Claude Code reads settings (`attach` refuses a subfolder and names the root).
 
 - **list**(folder?): every bindle bindle can find (in `~/bindles`, in its registry, and attached to the folder), each with whether it's writable, read-only or not attached there (all of them are on this machine), and registered ones that are gone. A bindle created or last attached before the registry existed appears once it's attached again; until then, ask the user for its path.
 - **doctor**(folder?): what's on, which is writable, unsaved memories, warnings and problems, each problem with its fix. In a folder with a writable bindle, it also warns about repos directly inside whose sessions wouldn't load it, with the attach command. **Run this first** when unsure of the current state.

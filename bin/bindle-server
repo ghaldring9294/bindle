@@ -36,7 +36,7 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "folder": {"type": "string", "description": "Folder to check (default: cwd)"}
+                "folder": {"type": "string", "description": "Folder to check (default: the folder this session started in, which the server runs from; pass it whenever the request is about another folder)"}
             }
         }
     },
@@ -50,7 +50,7 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "folder": {"type": "string", "description": "Folder to check (default: cwd)"}
+                "folder": {"type": "string", "description": "Folder to check (default: the folder this session started in, which the server runs from; pass it whenever the request is about another folder)"}
             }
         }
     },
@@ -65,7 +65,7 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "bindle": {"type": "string", "description": "Bindle name or path"},
-                "folder": {"type": "string", "description": "Folder to attach to (default: cwd)"},
+                "folder": {"type": "string", "description": "Folder to attach to (default: the folder this session started in, which the server runs from; pass it whenever the request is about another folder)"},
                 "writable": {"type": "boolean", "description": "New memories in this folder go to this bindle", "default": False},
                 "repos": {"type": "boolean", "description": "Also attach to each git repo directly inside the folder", "default": False},
                 "dry_run": {"type": "boolean", "description": "Show what would load there and change nothing; show this to the user before attaching a bindle that isn't theirs", "default": False}
@@ -80,7 +80,7 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "bindle": {"type": "string", "description": "Bindle name or path"},
-                "folder": {"type": "string", "description": "Folder to detach from (default: cwd)"},
+                "folder": {"type": "string", "description": "Folder to detach from (default: the folder this session started in, which the server runs from; pass it whenever the request is about another folder)"},
                 "repos": {"type": "boolean", "description": "Also detach from each git repo directly inside the folder", "default": False}
             },
             "required": ["bindle"]
@@ -147,7 +147,7 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "folder": {"type": "string", "description": "Folder whose bindles to sync (default: cwd)"},
+                "folder": {"type": "string", "description": "Folder whose bindles to sync (default: the folder this session started in, which the server runs from; pass it whenever the request is about another folder)"},
                 "all": {"type": "boolean", "description": "Sync every bindle on this machine", "default": False}
             }
         }
