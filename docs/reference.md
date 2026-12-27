@@ -129,7 +129,7 @@ On another machine: install the plugin (`/plugin marketplace add <bindle-repo-ur
 | `bindle session-check [<folder>]` | Show what the session check would say for a session started in that folder (the installed hook runs it with `--hook`) |
 | `bindle new <name> [--at <dir>] [--sync] [--audience …] [--writes …]` | Create a bindle repo (default location `./.bindle`) |
 | `bindle attach <bindle> [<folder>] [--writable] [--repos] [--dry-run]` | Turn a bindle on for a folder, and say what loads there (rules and memory index size, skills, agents and commands by name, code such as MCP servers by name); `--writable` makes it the one new memories go to; `--repos` also does each git repo directly inside the folder; `--dry-run` shows what would load and changes nothing |
-| `bindle detach <name-or-path> [<folder>] [--repos]` | Turn a bindle off for a folder; `--repos` also each git repo directly inside it that has it |
+| `bindle detach <name-or-path> [<folder>] [--repos]` | Turn a bindle off for a folder and clear what it set there: its plugin, its lock and, for the writable one, the memory folder. Give the old path for a bindle whose folder is gone, or for a memory folder left set with nothing else; `--repos` also each git repo directly inside it that has it |
 | `bindle terms <bindle> [<folder>]` | Suggest private terms from the domain folder's repos, for you to pick from |
 | `bindle leaks` | Look for each bindle's private terms in every other bindle on this machine; prints where (bindle, file, line, term), never the text |
 | `bindle machine [<name>]` | Show or set this machine's name; bindle writes it with the detected model, architecture and OS into its block in your user `CLAUDE.md` |
@@ -276,6 +276,8 @@ Start with `bindle doctor <folder>`; it explains most problems and prints the fi
 | Symptom | Cause and fix |
 |---|---|
 | `doctor` says nothing is at a bindle's path | The bindle moved. Attach it again from its new path. |
+| `doctor` says memories are set to go to a folder that doesn't exist | The writable bindle was deleted or moved, or the folder was copied from another machine (a Windows path on macOS or Linux). Attach a bindle with `--writable`, which replaces the setting, or run the `bindle detach <path>` it prints to go back to Claude Code's default folder. |
+| "already writes memories to …" | The folder has a writable bindle, or a memory folder you set yourself. The message gives the `bindle detach` that clears it; then attach again. |
 | `doctor` says a global import isn't there | A global bindle moved or was renamed, so its rules load nowhere. Run the `bindle global --off <old path>` it prints, then `bindle global <name>`. |
 | A skill shows up twice | An old copy is still in `~/.claude/skills/`. Remove it; the bindle provides it now. |
 | Memories didn't reach the other machine | Closing the app or killing the terminal can skip the end-of-session sync; the next session start in that folder commits and pushes them. `bindle sync` does it now. `doctor` shows the last sync result. |

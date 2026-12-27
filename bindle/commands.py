@@ -12,10 +12,11 @@ from pathlib import Path
 
 from . import global_rules, machine
 from .promote import private_terms
+from .folders import attach, check_attach, detach, find_attachment, is_memory_of, looks_like_path, memory_target
 from .core import (AUDIT_HINT, BASE, unhurried, WINDOWS, HOOK_OUTPUT_LIMIT, LAYOUT, MANAGED, NAME_RE, RULES_LIMIT, TEMPLATE, VERSION, FILES_VERSION, BindleError, check_folder,
-                   claude, declared_bindles, directory_marketplaces, enclosing_repo_problems,
-                   exclude_from_enclosing_repo, bindles_home, domains, quote, ref, set_domain, extra_code, what_loads, find_bindle, known_bindles, register, git, git_health, name_problems, hooks, is_writable, last_sync, user_settings_path, load_bindle,
-                   lock_is_exact, lock_rules, missing_bindles, plugin_id, read_json, real, same_path, secret_hits, set_lock,
+                   claude, declared_bindles, enclosing_repo_problems,
+                   exclude_from_enclosing_repo, bindles_home, domains, quote, ref, extra_code, what_loads, find_bindle, known_bindles, register, git, git_health, name_problems, hooks, is_writable, last_sync, user_settings_path, load_bindle,
+                   lock_is_exact, lock_rules, missing_bindles, plugin_id, read_json, real, secret_hits,
                    settings_path, write_json, write_text, version_tuple, from_newer_bindle)
 
 
@@ -139,7 +140,7 @@ def session_warning(start):
     """The warning for a session started in `start`, or None: only when it's inside a folder recorded as a
     domain (attached writable) and the folder Claude Code reads settings from has no writable bindle."""
     root = settings_root(start)
-    if read_json(settings_path(root)).get("autoMemoryDirectory"):
+    if memory_target(read_json(settings_path(root)))[0] in ("bindle", "elsewhere"):
         return None
     inside = [(real(f), name) for f, name in domains().items() if real(f) == root or real(f) in root.parents]
     if not inside:
@@ -393,11 +394,7 @@ def cmd_attach(args):
             f"{b['name']} takes explicit writes only (things arrive through `bindle collect`), so it can't be "
             f"a folder's writable bindle. Attach it without --writable.")
     for folder in folders:  # check every folder first, so a refusal changes none of them
-        current = read_json(settings_path(folder)).get("autoMemoryDirectory")  # also fails on unreadable settings
-        if args.writable and current and real(current) != real(b["memory"]):
-            raise BindleError(
-                f"{folder} already writes memories to {current}. A folder has one writable bindle: "
-                f"detach that one first, or attach {b['name']} without --writable.")
+        check_attach(b, folder, args.writable)
 
     where = "those folders" if len(folders) > 1 else "that folder"
     if getattr(args, "dry_run", False):
@@ -405,7 +402,7 @@ def cmd_attach(args):
         print("\n".join(what_loads(b, warn_code=not args.writable)))
         print("Nothing changed (dry run).")
         return 0
-    read_only = [folder for folder in folders if not attach_to(b, folder, args.writable)]
+    read_only = [folder for folder in folders if not attach(b, folder, args.writable)]
     # Once, not per folder: these depend only on the bindle, and a repeated warning gets skimmed.
     print(f"{b['name']} loads in sessions started from {where}:")
     print("\n".join(what_loads(b, warn_code=bool(read_only))))
@@ -415,43 +412,6 @@ def cmd_attach(args):
     if warning:
         print(f"  warning: {warning}")
     print("Takes effect in the next session started from " + ("those folders." if len(folders) > 1 else "that folder."))
-
-
-def attach_to(b, folder, writable_flag):
-    sp = settings_path(folder)
-    settings = read_json(sp)
-    # Add the marketplace, or add it again if it was declared at another path (the bindle moved after a
-    # detach, which keeps the declaration); Claude Code then re-points it.
-    declared = dict(directory_marketplaces(settings)).get(b["market"])
-    if not declared or real(declared) != b["root"]:
-        claude(folder, "plugin", "marketplace", "add", str(b["root"]), "--scope", "local")
-    if not read_json(sp).get("enabledPlugins", {}).get(plugin_id(b)):
-        claude(folder, "plugin", "install", plugin_id(b), "--scope", "local")
-
-    settings = read_json(sp)  # claude rewrote it
-    if writable_flag:
-        settings["autoMemoryDirectory"] = str(b["memory"])
-        b["memory"].mkdir(exist_ok=True)
-    writable = is_writable(settings, b)
-    # Read-only bindles are locked; the writable one must stay editable for memory writes.
-    set_lock(settings, b["root"], locked=not writable)
-    write_json(sp, settings)
-    if writable:
-        set_domain(folder, b["name"])
-
-    print(f"{b['name']} is on in {folder}" + (", and writable" if writable else ", read-only (locked against Claude's file-editing tools)"))
-    return writable
-
-
-def find_attached(settings, ref):
-    """A bindle by name or marketplace among those the folder declares, or by path."""
-    for b in declared_bindles(settings):
-        if ref in (b["name"], b["market"]):
-            return b
-    looks_like_path = os.sep in ref or ref.startswith(("~", ".")) or (Path(os.path.expanduser(ref)) / "bindle.json").exists()
-    if looks_like_path and Path(os.path.expanduser(ref)).exists():
-        return load_bindle(ref)
-    return None
 
 
 def cmd_list(args):
@@ -479,77 +439,16 @@ def cmd_list(args):
 def cmd_detach(args):
     folder, *repos = targets(args)
     detached = 0
-    for repo in repos:
-        settings = read_json(settings_path(repo))
-        b = find_attached(settings, args.bindle)
-        # A path finds the bindle whether or not this repo has it; act only where it's declared.
-        if b is not None and str(b["root"]) in {str(d["root"]) for d in declared_bindles(settings)}:
-            detach_from(b, repo)
+    for target in (*repos, folder):
+        attachment = find_attachment(read_json(settings_path(target)), args.bindle)
+        if attachment:
+            detach(target, attachment)
             detached += 1
-        elif b is None:
-            try:
-                detach_missing(repo, settings, args.bindle)  # it moved or was deleted
-                detached += 1
-            except BindleError:
-                pass  # not attached to this repo
-    settings = read_json(settings_path(folder))
-    b = find_attached(settings, args.bindle)
-    if b is None:
-        try:
-            return detach_missing(folder, settings, args.bindle)
-        except BindleError:
-            if not detached:
-                raise
-            return 0
-    if str(b["root"]) not in {str(d["root"]) for d in declared_bindles(settings)}:
-        if detached:
-            return 0
-        raise BindleError(f"{b['name']} isn't attached to {folder}; nothing to detach.")
-    detach_from(b, folder)
-
-
-def detach_from(b, folder):
-    sp = settings_path(folder)
-    settings = read_json(sp)
-
-    if settings.get("enabledPlugins", {}).get(plugin_id(b)):
-        claude(folder, "plugin", "uninstall", plugin_id(b), "--scope", "local")
-    # The marketplace declaration stays: removing a marketplace is machine-wide in Claude Code.
-    settings = read_json(sp)
-    if is_writable(settings, b):
-        del settings["autoMemoryDirectory"]
-        set_domain(folder, None)
-        print(f"{folder} no longer writes memories to {b['name']}; it uses Claude Code's default memory folder.")
-    if settings.get("permissions"):
-        set_lock(settings, b["root"], locked=False)
-    write_json(sp, settings)
-    print(f"{b['name']} is off in {folder}.")
-
-
-def detach_missing(folder, settings, ref):
-    """Clean up a bindle whose folder is gone (it moved or was deleted), by name, marketplace or old path."""
-    for market, path in directory_marketplaces(settings):
-        if Path(path).exists() or ref not in (market, market.removeprefix("bindle-"), path):
-            continue
-        for pid in [k for k in settings.get("enabledPlugins", {}) if k.endswith(f"@{market}")]:
-            try:
-                claude(folder, "plugin", "uninstall", pid, "--scope", "local")
-            except BindleError:
-                pass
-        settings = read_json(settings_path(folder))
-        settings.get("extraKnownMarketplaces", {}).pop(market, None)
-        for pid in [k for k in settings.get("enabledPlugins", {}) if k.endswith(f"@{market}")]:
-            settings["enabledPlugins"].pop(pid)
-        memory_dir = settings.get("autoMemoryDirectory")
-        if memory_dir and same_path(memory_dir, f"{path}/memory"):
-            del settings["autoMemoryDirectory"]
-            set_domain(folder, None)
-        if settings.get("permissions"):
-            set_lock(settings, path, locked=False)
-        write_json(settings_path(folder), settings)
-        print(f"Removed {market} (nothing was left at {path}) from {folder}.")
+    if detached:
         return 0
-    raise BindleError(f"No bindle named {ref} is attached to {folder}.")
+    if looks_like_path(args.bindle) and Path(os.path.expanduser(args.bindle)).exists():
+        raise BindleError(f"{load_bindle(args.bindle)['name']} isn't attached to {folder}; nothing to detach.")
+    raise BindleError(f"No bindle named {args.bindle} is attached to {folder}.")
 
 
 def cmd_sync(args):
@@ -598,11 +497,12 @@ def sync_all():
 def unattached_repos(folder, b):
     """Repos inside a domain folder whose sessions would save memories to Claude Code's default folder,
     since a session started in a repo reads only that repo's settings."""
-    memory = {r: read_json(settings_path(r)).get("autoMemoryDirectory") for r in repos_in(folder)}
-    repos = [r for r, m in memory.items() if not m]
+    memory = {r: memory_target(read_json(settings_path(r))) for r in repos_in(folder)}
+    repos = [r for r, (kind, _) in memory.items() if kind in ("default", "gone")]
     if not repos:
         return []
-    others = [r for r, m in memory.items() if m and real(m) != real(b["memory"])]
+    others = [r for r, (kind, value) in memory.items()
+              if (kind == "bindle" and value["root"] != b["root"]) or (kind == "elsewhere" and real(value) != real(b["memory"]))]
     # --repos refuses when any repo writes to another bindle, so name each repo instead.
     fixes = ([f"bindle attach {ref(b)} {quote(str(r))} --writable" for r in repos] if others
              else [f"bindle attach {ref(b)} {quote(str(folder))} --writable --repos"])
@@ -633,8 +533,12 @@ def cmd_doctor(args):
         print(f"  {market}: {state}, but nothing is at {path}")
         problems.append(f"{market}: no bindle at {path}. If it moved, attach it from its new path; "
                         f"to remove it, run `bindle detach {quote(market)} {quote(str(folder))}`.")
-    if memory_dir and not real(memory_dir).is_dir():
-        problems.append(f"memories are set to go to {memory_dir}, which doesn't exist")
+    if memory_target(settings)[0] == "gone":
+        problem = f"memories are set to go to {memory_dir}, which doesn't exist"
+        if not any(is_memory_of(memory_dir, path) for _, path in missing):  # else the detach above clears it too
+            problem += (f": attach a bindle as the writable one (`bindle attach <bindle> {quote(str(folder))} --writable`), "
+                        f"or go back to Claude Code's default folder with `bindle detach {quote(memory_dir)} {quote(str(folder))}`")
+        problems.append(problem)
     deny = settings.get("permissions", {}).get("deny", [])
 
     for b in bindles:

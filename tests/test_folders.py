@@ -150,6 +150,41 @@ class AttachTest(BindleTest):
         self.assertEqual(self.settings(f)["autoMemoryDirectory"], str(acme / "memory"))
         self.assertNotIn("personal@bindle-personal", self.settings(f).get("enabledPlugins", {}))
 
+    # The refusal has to name the way out, or the person is left editing settings by hand.
+    def test_the_refusal_names_the_detach_that_clears_the_way(self):
+        acme, personal, f = self.make_bindle("acme"), self.make_bindle("personal"), self.folder()
+        self.run_cli("attach", acme, f, "--writable")
+        code, out = self.run_cli("attach", personal, f, "--writable")
+        self.assertEqual(code, 1)
+        self.assertIn("bindle detach", out)
+        self.assertIn(str(f), out)
+
+    # A memory folder that no longer exists (a deleted bindle, a path from another machine) holds nothing to
+    # protect; refusing over it left the folder unable to take any writable bindle.
+    def test_a_memory_folder_that_is_gone_does_not_block_a_writable_attach(self):
+        acme, f = self.make_bindle("acme"), self.folder()
+        (f / ".claude").mkdir()
+        gone = str(self.tmp / "deleted" / "memory")
+        (f / ".claude" / "settings.local.json").write_text(json.dumps({"autoMemoryDirectory": gone}), encoding="utf-8")
+        code, out = self.run_cli("attach", acme, f, "--writable")
+        self.assertEqual(code, 0, out)
+        self.assertIn(gone, out)  # it says what it replaced
+        self.assertEqual(self.settings(f)["autoMemoryDirectory"], str(acme / "memory"))
+
+    # A memory folder the person set themselves is theirs: attach must not take it over, and must say how to.
+    def test_a_memory_folder_of_the_persons_own_blocks_until_it_is_detached(self):
+        acme, f = self.make_bindle("acme"), self.folder()
+        own = self.tmp / "my-memories"
+        own.mkdir()
+        (f / ".claude").mkdir()
+        (f / ".claude" / "settings.local.json").write_text(json.dumps({"autoMemoryDirectory": str(own)}), encoding="utf-8")
+        code, out = self.run_cli("attach", acme, f, "--writable")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.settings(f)["autoMemoryDirectory"], str(own))
+        self.assertEqual(self.run_cli("detach", own, f)[0], 0)
+        self.assertNotIn("autoMemoryDirectory", self.settings(f))
+        self.assertEqual(self.run_cli("attach", acme, f, "--writable")[0], 0)
+
     def test_another_bindle_can_be_on_beside_the_writable_one(self):
         acme, personal, f = self.make_bindle("acme"), self.make_bindle("personal"), self.folder()
         self.run_cli("attach", acme, f, "--writable")
@@ -492,10 +527,35 @@ class DetachTest(BindleTest):
         core.write_json(path, {"mine": 2})
         self.assertEqual(core.read_json(path), {"mine": 2})
 
+    # After a bindle's plugin and marketplace are gone, only the memory setting is left. Detach said "not
+    # attached" and attach said "already writes memories": no command could clear it.
+    def test_detach_clears_a_memory_setting_left_with_nothing_else(self):
+        f = self.folder()
+        (f / ".claude").mkdir()
+        gone = self.tmp / "deleted"
+        for wanted in (gone, gone / "memory", "deleted"):  # its path, its memory folder, its folder's name
+            (f / ".claude" / "settings.local.json").write_text(
+                json.dumps({"autoMemoryDirectory": str(gone / "memory")}), encoding="utf-8")
+            code, out = self.run_cli("detach", wanted, f)
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("autoMemoryDirectory", self.settings(f), wanted)
+
+    # A bindle uninstalled through Claude Code's own plugin commands leaves the folder writing to it.
+    def test_detach_clears_the_memory_setting_of_a_bindle_whose_plugin_was_removed_by_hand(self):
+        b, f = self.make_bindle("acme"), self.folder()
+        self.run_cli("attach", b, f, "--writable")
+        s = self.settings(f)
+        s["extraKnownMarketplaces"], s["enabledPlugins"] = {}, {}
+        (f / ".claude" / "settings.local.json").write_text(json.dumps(s), encoding="utf-8")
+        code, out = self.run_cli("detach", b, f)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("autoMemoryDirectory", self.settings(f))
+
 
 def registry_entries(tmp):
     path = tmp / "bindles" / "registry.json"
     return json.loads(path.read_text(encoding="utf-8"))["bindles"] if path.exists() else {}
+
 
 
 class ListTest(BindleTest):

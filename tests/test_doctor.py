@@ -64,6 +64,18 @@ class DoctorTest(BindleTest):
         self.assertIn("doesn't exist", out)
         self.assertNotIn("No bindles attached", out)
 
+    # A problem with no command beside it leaves the person to work out the settings file themselves.
+    def test_a_memory_folder_that_is_gone_comes_with_both_ways_out(self):
+        f = self.folder()
+        (f / ".claude").mkdir()
+        gone = str(self.tmp / "deleted" / "memory")
+        (f / ".claude" / "settings.local.json").write_text(json.dumps({"autoMemoryDirectory": gone}), encoding="utf-8")
+        code, out = self.run_cli("doctor", f)
+        self.assertEqual(code, 1)
+        self.assertIn("doesn't exist", out)
+        self.assertIn("--writable", out)
+        self.assertIn("bindle detach", out)
+
     # Without terms, promotion's leak check passes everything, so a new domain bindle should say so.
     def test_warns_when_the_writable_bindle_has_no_private_terms(self):
         b, f = self.make_bindle("acme"), self.folder()

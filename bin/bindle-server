@@ -59,7 +59,8 @@ TOOLS = [
         "description": (
             "Turn a bindle on for a folder. Sessions started from that folder load it. "
             "A folder has at most one writable bindle; detach the current one first to "
-            "switch. Takes effect in the next session."
+            "switch (a memory folder that no longer exists doesn't count: attach replaces it). "
+            "Takes effect in the next session."
         ),
         "inputSchema": {
             "type": "object",
@@ -75,7 +76,9 @@ TOOLS = [
     },
     {
         "name": "detach",
-        "description": "Turn a bindle off for a folder. Takes effect in the next session.",
+        "description": ("Turn a bindle off for a folder: its plugin, its lock and, if it was the writable one, the folder's "
+                        "memory setting. Also clears one whose folder is gone, or a memory folder left set with nothing "
+                        "else, by its old path. Takes effect in the next session."),
         "inputSchema": {
             "type": "object",
             "properties": {
