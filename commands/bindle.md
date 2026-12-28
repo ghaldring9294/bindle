@@ -6,7 +6,7 @@ Help the user with bindle: $ARGUMENTS
 
 ## What bindle is
 
-When asked what bindle is or how it works, give all four parts (the README opens with the same four), then the mechanics below only as far as they ask:
+When asked what bindle is or how it works, give all four parts, then the mechanics below only as far as they ask:
 
 - **Git-portable:** a domain's context lives in a git repo, the same on every machine you clone it to.
 - **Domain-scoped:** a level between you and the project; the folder you launch Claude Code from turns bindles on, and at most one is writable.
@@ -61,7 +61,7 @@ For terminal use, `bindle` is available on PATH when installed with `bindle inst
 - **"Audit my memories" / "clean up my memories" / memory or `CLAUDE.md` getting long, or `doctor` warns about size:** use the `/bindle:memory-audit` skill. It measures with a script, proposes a call for each memory in a worksheet, and changes nothing until they approve; a bindle read-only here changes only through `/bindle:promote`. Offer it after a migration too.
 - **"Remind me in globex to …" / a todo for another domain:** promote it as a note with `/bindle:promote` (kind `note`); it lands in that bindle's `notes/inbox.md`, and the next session there mentions it. Never write into another bindle directly.
 - **Setting up on another machine:** don't use `new`; clone the existing repo into place: `git clone <url> ~/bindles/<name>` for one used in many folders, `git clone <url> <domain folder>/.bindle` for a domain bindle. Then attach it per folder. Plain `git clone <url>` lands in the current folder under the repo's name, which attach by name won't find.
-- **"Rename this bindle":** there's no rename tool; follow README's "Renaming a bindle" (detach everywhere, change the three names, attach again, `doctor`). Show the plan first.
+- **"Rename this bindle":** there's no rename tool; follow docs/reference.md's "Renaming a bindle" (detach everywhere, change the three names, attach again, `doctor`). Show the plan first.
 - **"Make a bindle" / "new X":** always pass `at`; the default (`./.bindle` in the current folder) is right only for a domain bindle created in its domain folder. Unless it's clear, ask where it'll be used: a bindle for one folder of work (an employer, a client) goes in `<domain folder>/.bindle`; one used in many folders (a global toolkit) goes in `~/bindles/<name>`. If it should take only promoted material, never automatic memories (a global toolkit, especially a shared one), pass writes=explicit. The name becomes the skill prefix (`/<name>:…`), so suggest a short one without "bindle" in it.
 - **A new domain** ("make a bindle for ~/acme"): call `new` with at=`<domain folder>/.bindle`, then `terms`, have them pick terms and write the chosen ones to its `private-terms.txt`, then `attach` with writable=true and repos=true (repos so sessions started in its repos get it too) and `doctor`. Ask before setting sync; it needs a remote they add themselves. If they used Claude Code there before, offer to move the old memories in (MIGRATION.md).
 
@@ -71,4 +71,4 @@ For terminal use, `bindle` is available on PATH when installed with `bindle inst
 2. **Never edit a bindle that's read-only in this folder,** by any means, shell included. Upgrading one is the user's step: give them the command with a `!` prefix.
 3. A direct request ("attach craft here") is the go-ahead. **Show the plan and confirm first** when inferring, and before anything that copies or moves material or changes which bindle is writable.
 4. **Migration follows MIGRATION.md** in the bindle repo: inventory, mapping, approval, then secure-first.
-5. **Ask choices as a select.** When the person picks from a few options (yes or no, which bindle, which kind, approve or edit or drop), ask with the AskUserQuestion tool so they can arrow through them: recommended option first, and the question names the item, since the dialog can hide what you wrote before it. Answers they have to type (a path, a name, private terms) stay plain questions, as does everything when that tool isn't available.
+5. **Ask choices as a select.** When the person picks from a few options (yes or no, which bindle, which kind, which path, approve or edit or drop), ask with the AskUserQuestion tool so they can arrow through them: recommended option first, and the question names the item, since the dialog can hide what you wrote before it. Answers they have to type (a path, a name, private terms, a remote URL) stay plain questions, as does everything when that tool isn't available.

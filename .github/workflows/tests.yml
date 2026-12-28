@@ -1,12 +1,11 @@
 name: tests
 
-# On releases and pull requests, or by hand (Actions → tests → Run workflow): a private repo pays for Actions
-# minutes, macOS at 10x, so not on every push to main. The unit tests run locally before every commit.
+# On releases and every pull request, docs-only ones included (tests/test_docs.py is what checks the docs), or by
+# hand (Actions → tests → Run workflow). What to run locally before a commit: AGENTS.md, rule 5.
 on:
   push:
     tags: ["v*"]
   pull_request:
-    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
 jobs:
