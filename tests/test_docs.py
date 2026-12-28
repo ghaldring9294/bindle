@@ -114,6 +114,35 @@ class DocsTest(unittest.TestCase):
                             continue
                         self.fail(f"{rel}: `{line}` doesn't parse: {error}")
 
+    # Claude follows a pointer like README's "If an update fails" to carry out a request (a rename, a failed
+    # update). When the section has moved to another doc, the pointer sends it to a page without the steps.
+    def test_every_cited_section_is_in_the_doc_it_names(self):
+        import re
+        guides = [bindle.BASE / "MIGRATION.md", *sorted((bindle.BASE / "commands").glob("*.md")),
+                  *sorted((bindle.BASE / "skills").glob("*/SKILL.md"))]
+        cited = 0
+        for guide in guides:
+            text = guide.read_text(encoding="utf-8")
+            for doc, section in re.findall(r"`?(README|docs/\w+\.md)`?(?:'s|,) \"([^\"]+)\"", text):
+                cited += 1
+                target = "README.md" if doc == "README" else doc
+                with self.subTest(guide=guide.name, cites=f'{doc}: "{section}"'):
+                    self.assertIn(section, (bindle.BASE / target).read_text(encoding="utf-8"))
+        self.assertGreater(cited, 2, "the pattern no longer finds the citations it is here to check")
+
+    # Each of these four loads on its own (a skill, the command, the migration guide), so each carries the rule
+    # in full. A copy edited alone means the person is asked one way in onboarding and another in promotion.
+    def test_the_select_rule_reads_the_same_wherever_it_is_given(self):
+        import re
+        copies = {}
+        for rel in ("MIGRATION.md", "commands/bindle.md", "skills/promote/SKILL.md", "skills/onboard/SKILL.md"):
+            found = re.findall(r"\*\*Ask choices as a select\.\*\*[^\n]*", (bindle.BASE / rel).read_text(encoding="utf-8"))
+            self.assertEqual(len(found), 1, f"{rel} should give the rule once")
+            copies[rel] = found[0]
+        first = copies["commands/bindle.md"]
+        for rel, copy in copies.items():
+            self.assertEqual(copy, first, f"{rel} differs from commands/bindle.md")
+
     # People read the changelog to decide whether to run `bindle upgrade`; a release without its entry hides that.
     # Changes merged since the last release wait under Unreleased, above it: a change doesn't pick a version
     # number, so two written at once can't both claim the next one.

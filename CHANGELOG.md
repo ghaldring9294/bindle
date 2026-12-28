@@ -2,6 +2,14 @@
 
 One entry per release; changes merged since the last one are under Unreleased. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## Unreleased
+
+No `bindle upgrade` needed.
+
+- **Claude's guides point at where things are.** `/bindle` sent a rename to a README section that had moved to the reference, the migration guide cited the README for a safety note that lives in the reference, and `/bindle:docs` didn't link the reference at all. All three are fixed, and a test now fails when a guide cites a section its doc doesn't have.
+- **"Ask choices as a select" reads the same in all four places** (`/bindle`, the promote and onboard skills, the migration guide); onboarding's copy had drifted. A test keeps them identical.
+- **Docs-only pull requests get a CI run.** They were skipped to save Actions minutes while the repo was private, so the tests that check the docs never ran on the changes most likely to break them.
+
 ## 0.44.0 (2026-12-27)
 
 No `bindle upgrade` needed.
