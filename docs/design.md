@@ -32,20 +32,9 @@ Out of the box, Claude Code keeps memory per folder path on one machine, keeps s
 
 ## The model
 
-**A bindle** is one domain's git repo:
-
-```
-bindle.json            name, layout, sync, audience, writes
-.claude-plugin/        plugin.json + marketplace.json: the bindle is its own one-plugin marketplace
-skills/ commands/ agents/
-hooks/                 managed by bindle (run, hooks.json); the hook code itself lives in bindle
-memory/                MEMORY.md index + one file per memory
-projects/<project>/    memories and notes about one project, with their own index.md
-notes/                 notes; notes/scratch/ is ignored by git
-rules.md               standing instructions
-private-terms.txt      names that must never leave this bindle
-outbox/                approved items waiting for a target on another machine
-```
+**A bindle** is one domain's git repo: `bindle.json`, a plugin manifest, skills, hooks, `memory/`, `projects/`, `notes/`, `rules.md`, `private-terms.txt` and an outbox. The reference has [the layout](reference.md#configuration), file by file. Two things about it are decisions:
+- The bindle is its own one-plugin marketplace (`.claude-plugin/` holds `plugin.json` and `marketplace.json`), so Claude Code installs it like any plugin.
+- `hooks/` holds only what starts the hooks (`run`, `hooks.json`), managed by bindle; the hook code itself lives in bindle.
 
 **A folder turns bindles on.** Attaching a bindle to the folder you launch Claude Code from writes that folder's `.claude/settings.local.json`.
 - Every attached bindle is **on** there: its skills, hooks, rules and memory index load.

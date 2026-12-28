@@ -2,6 +2,12 @@
 
 One entry per release; changes merged since the last one are under Unreleased. "Run `bindle upgrade`" means the files bindle manages inside every bindle changed: after `git pull` here, run `bindle upgrade <bindle>` (or `bindle upgrade` in a folder to upgrade every bindle attached there), then push each bindle. `bindle doctor` tells you when one is due.
 
+## Unreleased
+
+No `bindle upgrade` needed.
+
+- **One description of a bindle's layout.** The design doc and the reference each kept the folder tree by hand, and they had started to differ; the design doc now links the reference's and keeps only the two decisions behind it.
+
 ## 0.44.1 (2026-12-27)
 
 No `bindle upgrade` needed.
