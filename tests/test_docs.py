@@ -143,6 +143,62 @@ class DocsTest(unittest.TestCase):
         for rel, copy in copies.items():
             self.assertEqual(copy, first, f"{rel} differs from commands/bindle.md")
 
+    # The reference's tree is how a person learns what each file in their bindle is for. A file `bindle new`
+    # creates that the tree leaves out is one they can't look up, and may delete or edit by mistake.
+    def test_the_reference_layout_names_everything_a_new_bindle_holds(self):
+        import re
+        reference = (bindle.BASE / "docs" / "reference.md").read_text(encoding="utf-8")
+        tree = re.search(r"\*\*A bindle's layout:\*\*\n\n```\n(.*?)```", reference, re.S).group(1)
+        for entry in sorted((bindle.BASE / "templates" / "bindle").iterdir()):
+            name = entry.name + ("/" if entry.is_dir() else "")
+            with self.subTest(entry=name):
+                self.assertRegex(tree, rf"(?m)(^| ){re.escape(name)}( |<|$)")
+
+    # People trim `rules.md` and their index to the size the docs give. A limit changed in the code but not
+    # in the docs has them trimming to the wrong number, or told "too long" under the size they were promised.
+    def test_the_character_limits_in_the_docs_are_the_codes(self):
+        import re
+        ours = {f"{n:,}" for n in (bindle.RULES_LIMIT, bindle.core.HOOK_OUTPUT_LIMIT,
+                                   bindle.global_rules.GLOBAL_RULES_WARN)}
+        claude_codes = {"40,000"}  # Claude Code's own warning for memory files, which the design doc reasons from
+        seen = set()
+        for rel in ("docs/reference.md", "docs/design.md", "commands/bindle.md"):
+            text = (bindle.BASE / rel).read_text(encoding="utf-8")
+            for number in re.findall(r"\b(\d{1,3},\d{3})(?:[ -]characters?\b|[;,.] )", text):
+                seen.add(number)
+                with self.subTest(doc=rel, number=number):
+                    self.assertIn(number, ours | claude_codes)
+        self.assertEqual(seen - claude_codes, ours, "a limit in the code that no doc states, or the pattern misses it")
+
+    # Sync commits these folders without asking. A doc that leaves one out has a person believing their notes
+    # stay local; one that adds a folder has them waiting for a commit that never comes.
+    def test_the_docs_list_exactly_the_folders_sync_commits(self):
+        import re
+        import bindle.hook
+        synced = {f"{folder}/" for folder in bindle.hook.SYNCED}
+        found = 0
+        for rel in ("docs/reference.md", "docs/design.md"):
+            text = (bindle.BASE / rel).read_text(encoding="utf-8")
+            for run in re.findall(r"`memory/`(?:, `\w+/`)* and `\w+/`", text):
+                found += 1
+                with self.subTest(doc=rel, lists=run):
+                    self.assertEqual(set(re.findall(r"`(\w+/)`", run)), synced)
+        self.assertGreaterEqual(found, 4, "the pattern no longer finds the sentences it is here to check")
+
+    # The README is the front page and the reference the full guide; both say how to install. Someone who
+    # follows one and hits a problem reads the other, and must not find a different requirement or command.
+    def test_the_readme_and_the_reference_give_the_same_install(self):
+        import re
+        readme = (bindle.BASE / "README.md").read_text(encoding="utf-8")
+        reference = (bindle.BASE / "docs" / "reference.md").read_text(encoding="utf-8")
+        needs = r"You need Claude Code [\d.]+ or later, git, and Python [\d.]+ or later"
+        self.assertEqual(re.search(needs, readme).group(0), re.search(needs, reference).group(0))
+        install = re.search(r"```\n(/plugin marketplace add [^\n]+\n/plugin install [^\n]+\n)```", readme).group(1)
+        self.assertIn(install, reference)
+        # The oldest Python the docs promise is one CI runs the tests on.
+        python = re.search(r"Python ([\d.]+) or later", readme).group(1)
+        self.assertIn(f'"{python}"', (bindle.BASE / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8"))
+
     # People read the changelog to decide whether to run `bindle upgrade`; a release without its entry hides that.
     # Changes merged since the last release wait under Unreleased, above it: a change doesn't pick a version
     # number, so two written at once can't both claim the next one.

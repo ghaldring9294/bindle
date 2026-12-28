@@ -7,6 +7,8 @@ One entry per release; changes merged since the last one are under Unreleased. "
 No `bindle upgrade` needed.
 
 - **One description of a bindle's layout.** The design doc and the reference each kept the folder tree by hand, and they had started to differ; the design doc now links the reference's and keeps only the two decisions behind it.
+- **The reference's layout names every file a new bindle holds.** It left out `CLAUDE.md`, `README.md`, `.gitignore` and `.gitattributes`.
+- **Tests keep four hand-kept copies in step with the code:** the reference's layout against the template, the character limits in the docs against the code's, the folders sync commits, and the install steps in the README against the reference.
 
 ## 0.44.1 (2026-12-27)
 
