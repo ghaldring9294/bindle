@@ -166,6 +166,9 @@ rules.md               standing instructions for this domain
 private-terms.txt      names that must never leave this bindle
 outbox/                approved items waiting for a target on another machine
 AGENTS.md              orientation for AI agents working in the bindle
+CLAUDE.md              imports AGENTS.md, so Claude Code reads it too
+README.md              what the bindle is, for anyone opening its repo
+.gitignore .gitattributes   what stays on this machine; line endings and index merges
 ```
 
 **`bindle.json`:**
